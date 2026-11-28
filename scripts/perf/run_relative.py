@@ -189,10 +189,22 @@ def calibrate(scene, paths, out, deadline):
     # Idle has very fast operations. Use enough for a stable calibration.
     pilots = {"f0-idle":1500,"f0-forced":3,"f0-scroll":5,"f0-typing":12}
     n = pilots[scene]
-    times = [run_arm(path,scene,out/f"pilot-{i}.log",n,True,deadline)["elapsed_s"] for i,path in enumerate(paths)]
-    batches = math.ceil(70*n/min(times))
-    save(out/"calibration.json",dict(pilot_batches=n,elapsed_s=times,batches=batches))
-    return batches
+    history = []
+    # Verify the chosen count on both executables before freezing it. A short
+    # prefix of the scroll workload costs less per draw than a sustained run.
+    while True:
+        index = len(history)
+        times = [run_arm(path, scene, out/f"pilot-{index}-{arm}.log", n, True, deadline)["elapsed_s"]
+                 for arm, path in enumerate(paths)]
+        history.append(dict(batches=n, elapsed_s=times))
+        save(out/"calibration.json", dict(pilots=history, batches=n))
+        if min(times) >= 60:
+            return n
+        # Bound extrapolation as we approach the operating point. Pilot time
+        # and result processing both count toward the original deadline.
+        factor = min(4 if min(times) < 5 else 2, 68 / min(times))
+        n = max(n+1, math.ceil(n*factor))
+
 
 
 def experiment(stage, scene, paths, folder, deadline, baseline_display):
