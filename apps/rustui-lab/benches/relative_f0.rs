@@ -11,10 +11,10 @@ use rustui::{
     runtime::ComponentHost,
     view::View,
 };
-use rustui_core::Binding;
+use rustui::{gpui, gpui_component, prelude::Binding};
 use std::{rc::Rc, time::Instant};
 
-#[path = "../../../apps/rustui-lab/src/g0/cpu.rs"]
+#[path = "../src/g0/cpu.rs"]
 mod cpu;
 
 fn theme(cx: &mut gpui::TestAppContext) {
@@ -52,13 +52,10 @@ fn measure(batch: usize, mut operation: impl FnMut(usize)) -> usize {
     let mean_ms = samples.iter().map(|n| *n as f64).sum::<f64>() / count as f64 / 1e6;
     samples.sort_unstable();
     let percentile_ms = |p: usize| samples[(count * p).div_ceil(100) - 1] as f64 / 1e6;
+    let median = percentile_ms(50);
+    let p95 = percentile_ms(95);
     println!(
-        "RUSTUI_F0 {}",
-        serde_json::json!({
-            "operations":count, "frames":count, "presents":0, "warmup_operations":batch,
-            "elapsed_s":elapsed, "user_s":user, "system_s":system, "operation_mean_ms":mean_ms,
-            "operation_median_ms":percentile_ms(50), "operation_p95_ms":percentile_ms(95)
-        })
+        r#"RUSTUI_F0 {{"operations":{count},"frames":{count},"presents":0,"warmup_operations":{batch},"elapsed_s":{elapsed},"user_s":{user},"system_s":{system},"operation_mean_ms":{mean_ms},"operation_median_ms":{median},"operation_p95_ms":{p95}}}"#
     );
     count
 }

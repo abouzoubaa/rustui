@@ -11,12 +11,13 @@ export PATH="$(dirname "$RUSTC"):$PATH" CARGO_TARGET_DIR="$HOME/.cache/rustui-ta
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
 git rev-parse HEAD > "$out/revision"
 pinned_rustc --version > "$out/compiler"
-shasum -a 256 apps/rustui-lab/src/g0{.rs,/cpu.rs} crates/rustui/benches/relative_f0.rs scripts/perf/relative_cpu.py > "$out/harness.sha256"
+harness_files=(apps/rustui-lab/src/g0{.rs,/cpu.rs} apps/rustui-lab/benches/relative_f0.rs scripts/perf/relative_cpu.py)
+shasum -a 256 "${harness_files[@]}" > "$out/harness.sha256"
 for target in lab f0; do
     if [[ $target == lab ]]; then
         command=(build -p rustui-lab --bin rustui-lab)
     else
-        command=(test -p rustui --bench relative_f0 --no-run)
+        command=(test -p rustui-lab --bench relative_f0 --no-run)
     fi
     pinned_cargo "${command[@]}" --release --locked --offline --message-format=json-render-diagnostics > "$out/$target.build"
     python3 - "$target" "$out" <<'PY'
@@ -31,4 +32,5 @@ shutil.copyfile(exe, dest)
 dest.chmod(0o555)
 PY
 done
+shasum -a 256 -c "$out/harness.sha256"
 (cd "$out" && shasum -a 256 lab f0 > binaries.sha256)

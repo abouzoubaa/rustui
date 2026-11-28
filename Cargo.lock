@@ -6059,7 +6059,6 @@ dependencies = [
  "gpui-fast-platform",
  "gpui-kit-assets",
  "gpui-pre-web",
- "libc",
  "rustui-core",
  "rustui-i18n",
  "rustui-macros",

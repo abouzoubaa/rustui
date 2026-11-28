@@ -27,7 +27,6 @@ chrono.workspace = true
 gpui_web = { package = "gpui-pre-web", path = "../rustui-gpui-web", version = "=0.3.12", default-features = false }
 
 [dev-dependencies]
-libc = "=0.2.190"
 cosmic-text = "=0.19.0"
 gpui = { workspace = true, features = ["test-support"] }
 

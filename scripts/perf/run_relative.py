@@ -208,7 +208,9 @@ def experiment(stage, scene, paths, folder, deadline, baseline_display):
                 if time.monotonic()+145 > deadline:
                     raise TimeoutError("measurement timebox")
                 record["thermal"].append(thermal())
-                for _ in range(1 if slot == 1 and attempt == 0 else 2):
+                # The preceding accepted arm already measured a full minute
+                # of load. Recheck readiness on workload changes and retries.
+                if slot == 1 or attempt > 0:
                     try:
                         check = preflight()
                     except (ValueError, OSError, subprocess.SubprocessError) as error:
@@ -216,8 +218,6 @@ def experiment(stage, scene, paths, folder, deadline, baseline_display):
                     record["preflight"].append(check)
                     if not (stage == "AA" and slot == 1 and attempt == 0) and check["one_core_percent"] > CEILING:
                         raise LoadError(f"preflight {check['one_core_percent']:.2f}% exceeds {CEILING}%")
-                if len(record["preflight"]) == 2:
-                    load_rule(*(w["one_core_percent"] for w in record["preflight"]))
                 if scene.startswith("f0-") and batches is None:
                     batches = calibrate(scene,paths,folder,deadline)
                 for arm in record["order"]:
