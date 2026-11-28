@@ -604,6 +604,7 @@ fn playback(
             Ok(snapshot) => snapshot,
             Err(error) => { eprintln!("G0 getrusage end failed: {error}"); cx.update(|app| app.quit()); return; }
         };
+        let measured_seconds = start.elapsed().as_secs_f64();
         let end_epoch = epoch_ms();
         let end_mach = gpui::fast_latency_tick();
         let (cpu_user_s, cpu_sys_s) = cpu_start.elapsed(cpu_end);
@@ -620,7 +621,7 @@ fn playback(
         let valid = handled && match scene { Scene::Typing => max_len > min_len && initial_native_text.as_ref().is_none_or(|initial| {
             ticks % 2 != 0 || owner.read_with(cx, |host, _| &host.component().source == initial)
         }), Scene::Log => added == ticks, Scene::Scroll => scroll_moved, Scene::Drag => dropped && if native_input::enabled() { moves > 0 } else { moves == ticks }, _ => true };
-        eprintln!("RUSTUI_G0_LOG {{\"event\":\"end\",\"scene\":\"{}\",\"epoch_ms\":{:.6},\"mach\":{},\"ticks\":{},\"log_lines_added\":{},\"drag_moves\":{},\"valid\":{},\"cpu_user_s\":{:.9},\"cpu_sys_s\":{:.9}}}", scene.name(), end_epoch, end_mach, ticks, added, moves, valid, cpu_user_s, cpu_sys_s);
+        eprintln!("RUSTUI_G0_LOG {{\"event\":\"end\",\"scene\":\"{}\",\"epoch_ms\":{:.6},\"mach\":{},\"ticks\":{},\"elapsed_s\":{:.9},\"log_lines_added\":{},\"drag_moves\":{},\"valid\":{},\"cpu_user_s\":{:.9},\"cpu_sys_s\":{:.9}}}", scene.name(), end_epoch, end_mach, ticks, measured_seconds, added, moves, valid, cpu_user_s, cpu_sys_s);
         if native_input::enabled() && std::env::var("RUSTUI_G5_PIXEL_CAPTURE").as_deref()==Ok("1") {
             native_input::pixels_stop();let wait=Instant::now();
             while native_input::pixels_state()!=2 {assert!(wait.elapsed()<Duration::from_secs(10),"native capture did not stop");cx.background_executor().timer(Duration::from_millis(20)).await;}
