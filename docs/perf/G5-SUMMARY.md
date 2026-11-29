@@ -1,9 +1,8 @@
 # G5 closeout
 
-**ADOPT** means inclusion in the explicit `RUSTUI_G5_PROFILE=1` arm. Existing
-defaults stay in place. The profile leaves display sync enabled and excludes
-all diagnostic probes. Explicit legacy benchmark switches retain their existing
-entry points. Setting the profile to 1 enables the complete ADOPT set. **KEEP OPT-IN** marks stand-alone experiments or diagnostics.
+**ADOPT** switches run by default on macOS. Leave `RUSTUI_G5_PROFILE` unset or set it to `1` for this configuration. Set it to `0` to disable the bundle. Individually requested switches still use their existing entry points. Display sync defaults to on and damage defaults to off. **KEEP OPT-IN** marks stand-alone experiments or diagnostics.
+
+On macOS 13, immediate present, coalescing, external change demand, the native scheduler, and input-scoped demand use the guarded CVDisplayLink path. Late drawable acquisition uses the same Metal implementation on 13. Draw-first, editor trimming, shaped-line reuse, scoped injections and the pinned Rust injection fast path have no display-link dependency. The profile selects neither the experimental NSView link nor the Ahead arm. The runtime selector checks OS version and availability before using the macOS 14 display links.
 
 RustUI's packaged minimum is macOS 13. The legacy column describes the
 code path. The forced-legacy controls in [G5-2](G5-2-frame-sources.md)

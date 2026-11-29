@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Enable the G5 input and editor latency profile by default on macOS. Set `RUSTUI_G5_PROFILE=0` to opt out.
+
 - Exclude Codex and its process tree from Stage P background CPU measurements.
 
 - Compare frozen release builds with sustained F0 workloads and validated CPU samples.

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "gpui-fast-g5-profile-default-v1-fast",
+  "patch": "gpui-fast-g5-profile-default-v1-fast.patch",
+  "patch_sha256": "4777627936b81073e830687389f6bba9f689f27870d833ae346e4f96de840033",
+  "files": {
+    "vendor/gpui-fast-0.1.14/src/fast/g5_profile.rs": {
+      "pre_sha256": "7e5639deca189d4826e44a806673947830419a7f42e0879d303ae1825637bfd0",
+      "post_sha256": "6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5"
+    },
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "9a52f1063015494cfd255803b9efa5e4e8a4f62b9ede9b71aef5ed62d98eb87b",
+      "post_sha256": "51f65d86ec36f249b3b7fc029beecbd1a4640a485daad52cc11639d413f1ee75"
+    },
+    "crates/rustui-gpui-fast/src/fast/g5_profile.rs": {
+      "pre_sha256": "7e5639deca189d4826e44a806673947830419a7f42e0879d303ae1825637bfd0",
+      "post_sha256": "6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5"
+    },
+    "crates/rustui-gpui-fast/.cargo-checksum.json": {
+      "pre_sha256": "9a52f1063015494cfd255803b9efa5e4e8a4f62b9ede9b71aef5ed62d98eb87b",
+      "post_sha256": "51f65d86ec36f249b3b7fc029beecbd1a4640a485daad52cc11639d413f1ee75"
+    }
+  }
+}

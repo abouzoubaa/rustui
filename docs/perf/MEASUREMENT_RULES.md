@@ -4,7 +4,7 @@ Owner rule, 2026-11-21. Applies to PX-3 and all Stage P tickets. PX-1 also has i
 
 ## Stage P relative comparisons from 29 November 2026
 
-Run both frozen executables with `RUSTUI_G5_PROFILE=1` and damage off. Record a SHA-256 fingerprint of the complete effective `RUSTUI_*` and `GPUI_FAST_*` environment in each arm. Both the values and the fingerprints must match.
+Compare the shipping profile in both frozen executables. It defaults to on for macOS. The harness explicitly records `RUSTUI_G5_PROFILE=1`, with display sync on and damage off. Record a SHA-256 fingerprint of the complete effective `RUSTUI_*` and `GPUI_FAST_*` environment in each arm. Both the values and the fingerprints must match.
 
 Before **each** measured arm, sample background CPU for 10 seconds. During that arm, sample across the entire measured window. Both readings must be at most 10% of **one core**. Exclude the measured app, the runner and its sampler, Codex/ChatGPT and their shells and agents, WindowServer, and kernel_task. Report WindowServer and kernel_task separately. Processes with unverified ancestry or CPU deltas remain in background load. The same checks apply to the A/A control. Preserve rejected attempts and their reasons. The P1b test-runner trial retains its original protocol.
 
