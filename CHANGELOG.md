@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in macOS experiment that coalesces motion at display refresh boundaries.
+
 - Add a realistic native typing workload and scene and screen checks for drag and scroll smoothness.
 
 - Add a Lab diagnostic for process CPU per edit, caret blink, drag move and displayed quad change.

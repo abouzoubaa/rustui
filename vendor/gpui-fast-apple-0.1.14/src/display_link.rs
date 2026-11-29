@@ -107,3 +107,11 @@ impl Drop for MetalFrameSource {
         self.link.invalidate();
     }
 }
+
+/// Transfer the predicted presentation edge to the scheduler's monotonic clock.
+pub fn observe_refresh_target(window: gpui::WindowId, update: &CAMetalDisplayLinkUpdate) {
+    if let Some(generation) = gpui::fast_refresh_slot_generation(window) {
+        let target: f64 = unsafe { msg_send![update, targetPresentationTimestamp] };
+        crate::fast::presented::observe_phase(window, generation, target);
+    }
+}

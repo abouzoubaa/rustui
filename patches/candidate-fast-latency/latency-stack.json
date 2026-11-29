@@ -57,6 +57,7 @@
     "gpui-fast-g5-profile-default-v1-fast.json",
     "gpui-fast-standalone-present-order-v1-fast.json",
     "../proposed/gpui-fast-p2-work-counters-v1-fast.json",
-    "../proposed/gpui-fast-p2-motion-control-v1-fast.json"
+    "../proposed/gpui-fast-p2-motion-control-v1-fast.json",
+    "../proposed/gpui-fast-p2-refresh-slot-v1-fast.json"
   ]
 }

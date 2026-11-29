@@ -74,6 +74,7 @@ pub(crate) fn choose(view: &NSView, metal_available: bool, window: WindowId) -> 
         gpui::fast_view_link_requested(),
         gpui::fast_force_legacy_link(),
     );
+    gpui::fast_refresh_slot_source(window, choice == Choice::Metal);
     gpui::fast_latency_config(
         window,
         "g5_frame_source",

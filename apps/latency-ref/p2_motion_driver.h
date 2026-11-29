@@ -4,6 +4,7 @@
 #import <fcntl.h>
 #import <stdatomic.h>
 #import <sys/mman.h>
+#import <sys/resource.h>
 static uint64_t *p2log;
 static _Atomic unsigned p2count;
 static bool p2wheel, p2regular, p2started;
@@ -20,6 +21,29 @@ typedef struct {
 } P2Arrival;
 static P2Arrival p2arrivals[P2_CAP];
 static unsigned p2arrived;
+// Read the process CPU counters at the same Mach boundaries used by SCK.
+static bool p23measure;
+typedef struct {
+  uint64_t tick;
+  struct rusage usage;
+} P23CpuBoundary;
+static P23CpuBoundary p23cpu[2];
+static _Atomic unsigned p23samples;
+static void p23scheduleCpu(uint64_t start, uint64_t end) {
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+    const uint64_t boundaries[] = {start, end};
+    for (unsigned i = 0; i < 2; ++i) {
+      mach_wait_until(boundaries[i]);
+      P23CpuBoundary *sample = &p23cpu[i];
+      sample->tick = mach_absolute_time();
+      if (getrusage(RUSAGE_SELF, &sample->usage) != 0) abort();
+    }
+    atomic_store_explicit(&p23samples, 2, memory_order_release);
+  });
+}
+static double p23seconds(struct timeval t) {
+  return t.tv_sec + t.tv_usec / 1e6;
+}
 static void p2flushArrivals(void) {
   for (unsigned i = 0; i < p2arrived; i++) {
     P2Arrival r = p2arrivals[i];
@@ -117,6 +141,7 @@ static int p2control(unsigned action, NSWindow *win) {
     p2dir = NSProcessInfo.processInfo.environment[@"RUSTUI_P2_MOTION_DIR"];
     if (!p2dir)
       return 0;
+    p23measure = [NSProcessInfo.processInfo.environment[@"RUSTUI_P23_MEASURE"] isEqualToString:@"1"];
     p2wheel = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"]
         isEqualToString:@"scroll"];
     p2regular = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_DRIVER"]
@@ -174,8 +199,11 @@ static int p2control(unsigned action, NSWindow *win) {
     p2started = true;
     if (!p2wheel && !g5_native_post(3, 0, 132, 132))
       abort();
-    p2log[4] = mach_absolute_time() + (uint64_t)(1. * p2ticks);
+    p2log[4] = mach_absolute_time() + (uint64_t)((p23measure ? 3. : 1.) * p2ticks);
     p2log[5] = p2log[4] + llround(p2duration * p2ticks);
+    if (p23measure) {
+      p23scheduleCpu(p2log[4], p2log[5]);
+    }
     if (p2regular)
       dispatch_async(
           dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
@@ -197,6 +225,16 @@ static int p2control(unsigned action, NSWindow *win) {
   }
   uint64_t now = mach_absolute_time();
   if (now >= p2log[5] + (uint64_t)(.35 * p2ticks)) {
+    if (p23measure) {
+      // Stay alive while the runner reads its closing per-PID counters.
+      if (atomic_load_explicit(&p23samples, memory_order_acquire) != 2 ||
+          ![[NSFileManager defaultManager] fileExistsAtPath:[p2dir stringByAppendingPathComponent:@"sampled"]])
+        return 1;
+      fprintf(stderr,"P23_CPU %llu %llu %.9f %.9f\n",
+              (unsigned long long)p23cpu[0].tick, (unsigned long long)p23cpu[1].tick,
+              p23seconds(p23cpu[1].usage.ru_utime) - p23seconds(p23cpu[0].usage.ru_utime),
+              p23seconds(p23cpu[1].usage.ru_stime) - p23seconds(p23cpu[0].usage.ru_stime));
+    }
     if (!p2wheel)
       g5_native_post(4, 0, 132, 132);
     return 0;

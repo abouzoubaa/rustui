@@ -3938,6 +3938,7 @@ fn update_window_scale_factor(window_state: &Rc<Mutex<MacWindowState>>) {
 extern "C" fn window_did_change_screen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
+    gpui::fast_refresh_slot_reset(lock.handle.window_id());
     lock.start_display_link(&window_state);
     drop(lock);
     update_window_scale_factor(&window_state);
@@ -4274,6 +4275,7 @@ fn metal_frame(
     let FrameSource::Metal(metal_frames) = &lock.frame_source else {
         return;
     };
+    gpui_apple::display_link::observe_refresh_target(latency_window, update);
     let metal_frames = metal_frames.clone();
     let base_ready =
         lock.renderer.order_source_ready(latency_window, 1) && lock.renderer.frame_handoff_ready();
