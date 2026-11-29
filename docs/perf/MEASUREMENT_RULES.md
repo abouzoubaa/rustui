@@ -2,6 +2,13 @@
 
 Owner rule, 2026-11-21. Applies to PX-3 and all Stage P tickets. PX-1 also has its explicit observer-overhead requirement: phase profiling enabled must stay within 5% of phase profiling disabled across five paired captures.
 
+## Stage P relative comparisons from 29 November 2026
+
+Run both frozen executables with `RUSTUI_G5_PROFILE=1` and damage off. Record a SHA-256 fingerprint of the complete effective `RUSTUI_*` and `GPUI_FAST_*` environment in each arm. Both the values and the fingerprints must match.
+
+Before **each** measured arm, sample background CPU for 10 seconds. During that arm, sample across the entire measured window. Both readings must be at most 10% of **one core**. Subtract only the measured application, the benchmark runner and its boundary sampler, WindowServer, and kernel_task. Report the last two separately. Other applications, including Codex, count toward background load. The same checks apply to the A/A control. Preserve rejected attempts and their reasons. The P1b test-runner trial retains its original protocol.
+
+
 ## Method
 
 Use one release build with an off-by-default candidate switch. For each affected scene, run five matched off/on pairs, alternating **off→on, on→off, off→on, on→off, off→on**. Measure 60 seconds after normal warmup. Keep damage off and use PX-1 buffered logging, with identical logging flags in both arms. Do not compile, profile, or run other load during timing.

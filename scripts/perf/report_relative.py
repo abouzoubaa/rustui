@@ -32,13 +32,13 @@ def render(out):
         path=out/f"{stage}-{scene}"/"pairs.json"
         if not path.exists(): continue
         for p in json.loads(path.read_text()):
-            pre=' / '.join(number(x["one_core_percent"],2) for x in p["preflight"]) or "—"
+            pre=' / '.join(f"{x.get('arm','')} {number(x['one_core_percent'],2)}".strip() for x in p["preflight"]) or "—"
             thermal=p["thermal"][-1].replace("\n"," / ") if p["thermal"] else "See reason"
             print(f"| {stage} {scene} {p['slot']}.{p['attempt']} | {p['order']} | "
                   f"{p.get('reason','qualified')} | {pre} | {thermal} |")
     print("\n| Comparison / workload / pair.try | Arm | Seconds | Ops / draws / attempts / presents | "
-          "App user / system s | Process CPU ms/op | Latency median / p95 ms (samples) | Background / WindowServer / kernel_task % |")
-    print("|---|---|---:|---:|---:|---:|---:|---:|")
+          "App user / system s | Process CPU ms/op | Latency median / p95 ms (samples) | Background / WindowServer / kernel_task % | Config SHA-256 |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|---|")
     for stage,scene in groups:
         path=out/f"{stage}-{scene}"/"pairs.json"
         if not path.exists(): continue
@@ -53,7 +53,7 @@ def render(out):
                 print(f"| {stage} {scene} {p['slot']}.{p['attempt']} | {arm} | {r['elapsed_s']:.4f} | "
                       f"{r['operations']} / {r['frames']} / {r['attempts']} / {r['presents']} | "
                       f"{r['user_s']:.4f} / {r['system_s']:.4f} | {number(1000*v if v is not None else None)} | "
-                      f"{number(med)} / {number(high)} ({n}) | {load} |")
+                      f"{number(med)} / {number(high)} ({n}) | {load} | {r.get('config',{}).get('sha256','not recorded')} |")
     first=out/"AA-f0-forced/pairs.json"
     if first.exists():
         samples=[s for p in json.loads(first.read_text()) for s in p["preflight"]]

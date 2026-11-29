@@ -19,7 +19,7 @@ from g0_latency import summarize_latency
 from g5_budget import check_damage_allocations
 
 SCENES = ("typing", "hover", "log", "drag", "idle", "f0-scroll", "f0-typing", "f0-idle", "f0-forced")
-CEILING, BALANCE = 150, 15
+CEILING, BALANCE = 10, 15
 
 
 class LoadError(Exception):
@@ -49,6 +49,11 @@ def verdict(values):
     if min(values) >= -3 and max(values) <= 3:
         return "NEUTRAL"
     return "INCONCLUSIVE"
+
+
+def arm_load(value, stage):
+    if not math.isfinite(value) or not 0 <= value <= CEILING:
+        raise LoadError(f"{stage} background {value:.2f}% outside 0–{CEILING}% of one core")
 
 
 def load_rule(first, second):
@@ -120,16 +125,35 @@ def lab_metrics(lines, scene):
                           end["log_lines_added"],end["drag_moves"]])
 
 
-def run_arm(binary, scene, log, batches=None, calibration=False, deadline=None):
-    headless = scene.startswith("f0-")
+def arm_environment(headless, batches, calibration):
     env = {k:v for k,v in os.environ.items() if not k.startswith(("RUSTUI_","GPUI_","DYLD_"))}
-    env.update(SEED="0", RUSTUI_DAMAGE="0", RUSTUI_DAMAGE_SCROLL_SHIFT="0", RUSTUI_DAMAGE_SCROLL_DECLARED="0",
-               RUSTUI_G5_PROFILE="0", RUSTUI_G_R2_LOAD="0" if calibration else "1",
+    env.update(STAGE_P_RUNNER_PID=str(os.getpid()), SEED="0", RUSTUI_DAMAGE="0", RUSTUI_DAMAGE_SCROLL_SHIFT="0", RUSTUI_DAMAGE_SCROLL_DECLARED="0",
+               RUSTUI_G5_PROFILE="1", RUSTUI_G_R2_LOAD="0" if calibration else "1",
                RUSTUI_FRAME_LOG="0" if headless else "buffered",
                RUSTUI_FRAME_PROFILE="0" if headless else "1", RUSTUI_G0_LATENCY="0" if headless else "1")
     if headless:
-        cmd = [binary/"f0",scene[3:],"--exact","--nocapture","--test-threads=1"]
         env["RUSTUI_F0_BATCHES"] = str(batches)
+    return env
+
+
+def configuration(env):
+    values = {k:v for k,v in env.items() if k.startswith(("RUSTUI_", "GPUI_FAST_"))}
+    encoded = json.dumps(values, sort_keys=True, separators=(",", ":")).encode()
+    return dict(values=values, sha256=hashlib.sha256(encoded).hexdigest())
+
+
+def require_matching_config(a, b):
+    if a["config"] != b["config"]:
+        raise ValueError("different arm configuration fingerprints or environment values")
+
+
+def run_arm(binary, scene, log, batches=None, calibration=False, deadline=None):
+    headless = scene.startswith("f0-")
+    env = arm_environment(headless, batches, calibration)
+    config = configuration(env)
+    save(log.with_suffix(".config.json"), config)
+    if headless:
+        cmd = [binary/"f0",scene[3:],"--exact","--nocapture","--test-threads=1"]
     else:
         cmd = [binary/"lab","--g0-scene",scene,"--duration","60"]
     timeout = 180 if deadline is None else min(180, deadline-time.monotonic())
@@ -156,12 +180,14 @@ def run_arm(binary, scene, log, batches=None, calibration=False, deadline=None):
     cpu = result["user_s"]+result["system_s"]
     if not math.isfinite(cpu) or cpu <= 0 or result["attempts"] <= 0:
         raise ValueError("invalid app CPU or attempt count")
-    result.update(process_s_per_attempt=cpu/result["attempts"],
+    result.update(config=config, process_s_per_attempt=cpu/result["attempts"],
                   process_s_per_op=cpu/result["operations"] if result["operations"] else None)
     if not calibration:
         if result["elapsed_s"] < 60:
             raise ValueError(f"short measurement window {result['elapsed_s']:.3f}s")
         result["load"], = records(lines, "RUSTUI_G_R2_LOAD ")
+        if os.getpid() not in result["load"].get("harness_pids", ()):
+            raise ValueError("frozen binary lacks runner CPU attribution; rebuild both arms")
     return result
 
 
@@ -169,7 +195,16 @@ def preflight():
     a = snapshot()
     time.sleep(10)
     b = snapshot(end=True)
-    return account(a,b)
+    return account(a,b, harness_pids=(os.getpid(),))
+
+
+def screen_load(record, label):
+    try:
+        check = preflight()
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        raise LoadError(f"invalid preflight: {error}") from error
+    record["preflight"].append(dict(check, arm=label))
+    arm_load(check["one_core_percent"], f"{label} preflight")
 
 
 def summarize(pairs):
@@ -220,28 +255,22 @@ def experiment(stage, scene, paths, folder, deadline, baseline_display):
                 if time.monotonic()+145 > deadline:
                     raise TimeoutError("measurement timebox")
                 record["thermal"].append(thermal())
-                # The preceding accepted arm already measured a full minute
-                # of load. Recheck readiness on workload changes and retries.
-                if slot == 1 or attempt > 0:
-                    try:
-                        check = preflight()
-                    except (ValueError, OSError, subprocess.SubprocessError) as error:
-                        raise LoadError(f"invalid preflight: {error}") from error
-                    record["preflight"].append(check)
-                    if not (stage == "AA" and slot == 1 and attempt == 0) and check["one_core_percent"] > CEILING:
-                        raise LoadError(f"preflight {check['one_core_percent']:.2f}% exceeds {CEILING}%")
                 if scene.startswith("f0-") and batches is None:
+                    screen_load(record, "calibration")
                     batches = calibrate(scene,paths,folder,deadline)
                 for arm in record["order"]:
                     record["thermal"].append(thermal())
                     if displays()!=baseline_display:
                         raise LoadError("display configuration changed")
+                    screen_load(record, arm)
                     record["arms"][arm] = run_arm(paths["AB".index(arm)],scene,
                                                  folder/f"{slot}-{attempt+1}-{arm}.log",batches,deadline=deadline)
+                    arm_load(record["arms"][arm]["load"]["one_core_percent"], f"{arm} capture")
                 record["thermal"].append(thermal())
                 if displays()!=baseline_display:
                     raise LoadError("display configuration changed")
                 a,b = (record["arms"][arm] for arm in "AB")
+                require_matching_config(a, b)
                 if a["workload"] != b["workload"]:
                     raise ValueError("mismatched inputs, display size, or completed operations")
                 load_rule(*(r["load"]["one_core_percent"] for r in (a,b)))

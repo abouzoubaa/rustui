@@ -91,7 +91,7 @@ def interval(a, b, key, minimum):
     return elapsed, v0, v1
 
 
-def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9):
+def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harness_pids=()):
     if not a["boot"] or a["boot"] != b["boot"] or not a["cores"] or a["cores"] != b["cores"]:
         raise ValueError("host identity or CPU capacity changed")
     cores = a["cores"]
@@ -113,6 +113,9 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9):
     same = {p for p in p0.keys() & p1.keys() if p0[p][0] == p1[p][0]}
     if ws[0] not in same or (pid is not None and pid not in same):
         raise ValueError("required process exited, changed image, or PID was reused")
+    harness = set(harness_pids)
+    if not harness <= same or harness.intersection((pid, ws[0], 0)):
+        raise ValueError("invalid harness process identity or overlapping CPU exclusions")
     rates = {p: 100 * (p1[p][1] - p0[p][1]) / ph for p in same}
     system_pct = rates[ws[0]]
     if any(not 0 <= rate <= 100 * cores for rate in [*rates.values(), kernel_pct]):
@@ -128,11 +131,12 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9):
         if abs(rates[pid] * ph / 100 - app_seconds) > .05 + abs(ph - work_seconds) * cores:
             raise ValueError("per-PID CPU disagrees with process getrusage")
         app_pct = 100 * app_seconds / work_seconds
-    background = host_pct - app_pct - system_pct - kernel_pct
+    harness_pct = sum(rates[p] for p in harness)
+    background = host_pct - app_pct - system_pct - kernel_pct - harness_pct
     if not math.isfinite(background) or background < 0:
         raise ValueError(f"excluded CPU exceeds host busy: residual {background:.3f}%")
     others = sorted(((rate, p, p0[p][0][-1]) for p, rate in rates.items()
-                     if p not in (pid, ws[0], 0)), reverse=True)
+                     if p not in harness and p not in (pid, ws[0], 0)), reverse=True)
     # Short-lived tasks can contribute to the host residual while absent from
     # a process table. Persistent tasks give an independent lower bound.
     lower = sum(r[0] for r in others)
@@ -142,7 +146,8 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9):
                    50 * cores * sum(s[k][1] for s in (a, b) for k in ("kernel", "ps")) / hh)
     if lower > background + uncertainty:
         raise ValueError(f"PID sum {lower:.2f}% exceeds host residual {background:.2f}%")
-    return dict(one_core_percent=background, window_server_one_core_percent=system_pct,
+    return dict(harness_pids=sorted(harness), harness_one_core_percent=harness_pct,
+                one_core_percent=background, window_server_one_core_percent=system_pct,
                 kernel_task_one_core_percent=kernel_pct, host_one_core_percent=host_pct,
                 app_one_core_percent=app_pct, elapsed_s=hh, kernel_elapsed_s=kh,
                 ps_elapsed_s=ph, window_server_pid=ws[0], app_pid=pid, boot=a["boot"],
@@ -158,6 +163,13 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9):
 
 
 def monitor(pid):
+    harness = {os.getpid()}
+    runner = os.environ.get("STAGE_P_RUNNER_PID")
+    if runner is not None:
+        parent = int(output("/bin/ps", "-p", str(pid), "-o", "ppid=").strip())
+        if os.getppid() != pid or parent != int(runner):
+            raise ValueError("benchmark runner is not the application parent")
+        harness.add(parent)
     first = snapshot()
     print("READY", flush=True)
     message = sys.stdin.readline()
@@ -165,7 +177,7 @@ def monitor(pid):
         return
     app, elapsed = map(float, message.split())
     last = snapshot(end=True)
-    print(json.dumps(account(first, last, pid, app, elapsed, minimum=59)))
+    print(json.dumps(account(first, last, pid, app, elapsed, minimum=59, harness_pids=harness)))
 
 
 if __name__ == "__main__":
