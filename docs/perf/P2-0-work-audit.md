@@ -65,6 +65,8 @@ The hover sweep selected a new target row on every move, including its initial s
 
 ## Unnecessary work and proposed P2 tickets
 
+**DEFERRED — micro (≈0.2 ms/hover move, hover only).** This owner decision applies jointly to REUSE_LIST_SOURCE, REUSE_LITERAL_LABELS and REUSE_UNCHANGED_ROWS.
+
 Ranking is by the sampled CPU per operation associated with redundant work. Savings are hypotheses for a future paired test. Call sites under the same stack are counted only once within an estimate. The three rows separate constructing the source, resolving its labels and constructing visible row elements.
 
 | Rank / proposed switch (default off) | Cause and proposed change | Savings basis (CPU ms/hover move) | Oracle |
