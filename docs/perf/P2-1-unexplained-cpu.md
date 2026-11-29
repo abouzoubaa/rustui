@@ -1,6 +1,6 @@
 # P2-1 · Where process CPU goes
 
-**One follow-up clears the 5% threshold as an estimate.** In the native typing fixture, 267 edits returned to text whose highlighting had already been installed. Preparing that result again cost 0.610 CPU ms per key, averaged over all 599 keys. Reusing the previous result could save about 0.50 ms/key on this workload. For caret blink and drag, the largest self-time category was the kernel, and neither trace identified redundant work worth 5% of process CPU. All eleven captures qualified on their first attempt, all were labelled loaded, and the Mac reported no thermal throttling.
+**The sole estimated saving above 5% came from the alternating insert/delete fixture. The ticket is deferred.** In the native typing fixture, 267 edits returned to text whose highlighting had already been installed. Preparing that result again cost 0.610 CPU ms per key, averaged over all 599 keys. Reusing the previous result could save about 0.50 ms/key on this workload. For caret blink and drag, the largest self-time category was the kernel, and neither trace identified redundant work worth 5% of process CPU. All eleven captures qualified on their first attempt, all were labelled loaded, and the Mac reported no thermal throttling.
 
 ## What was measured
 
@@ -261,7 +261,9 @@ The same class totals are broken down below by library and by executing thread r
 
 ## F · Fix tickets and deferred micro work
 
-### Proposed ticket · Restore the preceding highlighting result on an exact inverse edit
+### Restore the preceding highlighting result on an exact inverse edit
+
+**DEFERRED — benchmark artifact: the typing workload alternates insert/delete and restores identical text; re-evaluate only on a realistic typing workload.**
 
 **Expected saving: approximately 0.50 process CPU ms/key (5.5% of the unprofiled 9.052 ms/key).** The native fixture alternates inserting an ASCII `x` and deleting it. The analysis required a single matching edit and completed highlight for three consecutive input versions. It counted 267 returns to the earlier text. Across those windows, the background highlighting call path used 0.610 ms/key, including 0.503 in tree-sitter. Both figures use **all 599 keys** as the denominator. Cancelled or ambiguous edits, main-thread installation, syscall leaves and unresolved leaves contribute nothing to the estimate. The estimate reserves the remaining 0.107 ms/key for validation and restoration. A saving of 5% would require that cost to stay below 0.158 ms/key. These observations apply to immediate inverse edits. They do not establish a benefit for a continuous stream of novel text.
 
