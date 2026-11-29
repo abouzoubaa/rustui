@@ -6,6 +6,15 @@ use std::{
     time::{Duration, Instant},
 };
 pub fn fast_coalesce_enabled() -> bool {
+    #[cfg(rustui_p2_motion_diagnostics)]
+    {
+        static DISABLED: OnceLock<bool> = OnceLock::new();
+        if *DISABLED.get_or_init(|| {
+            std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1")
+        }) {
+            return false;
+        }
+    }
     static ON: OnceLock<bool> = OnceLock::new();
     crate::fast_immediate_enabled()
         && (*ON.get_or_init(|| {

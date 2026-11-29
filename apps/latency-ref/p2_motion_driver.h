@@ -1,0 +1,207 @@
+// The unshipped P2 motion helper shares a preallocated sample ledger with SCK.
+// Each entry has five 64-bit words: scheduled, posted, handled, cumulative
+// precise wheel delta (device pixels), and native event timestamp (Mach ticks).
+#import <fcntl.h>
+#import <stdatomic.h>
+#import <sys/mman.h>
+static uint64_t *p2log;
+static _Atomic unsigned p2count;
+static bool p2wheel, p2regular, p2started;
+static double p2ticks, p2duration, p2scroll;
+static NSInteger p2window;
+static NSPoint p2base;
+static CGFloat p2sign;
+static CGPoint p2scrollPoint;
+static NSString *p2dir;
+enum { P2_HEADER = 12, P2_WORDS = 5, P2_CAP = 9000 };
+typedef struct {
+  uint64_t tick, hardware, version;
+  double change;
+} P2Arrival;
+static P2Arrival p2arrivals[P2_CAP];
+static unsigned p2arrived;
+static void p2flushArrivals(void) {
+  for (unsigned i = 0; i < p2arrived; i++) {
+    P2Arrival r = p2arrivals[i];
+    fprintf(stderr, "P2_EVENT %llu %llu %llu %.6f\n",
+            (unsigned long long)r.tick, (unsigned long long)r.hardware,
+            (unsigned long long)r.version, r.change);
+  }
+}
+static void p2arrival(NSEvent *event, uint64_t version) {
+  if (!p2log || !p2started)
+    return;
+  if (!(p2wheel ? event.type == NSEventTypeScrollWheel
+                : event.type == NSEventTypeLeftMouseDragged))
+    return;
+  uint64_t tick = mach_absolute_time();
+  if (tick < p2log[4] || tick >= p2log[5])
+    return;
+  if (p2arrived >= P2_CAP)
+    abort();
+  p2arrivals[p2arrived++] =
+      (P2Arrival){tick, (uint64_t)llround(event.timestamp * p2ticks), version,
+                  p2wheel ? -event.scrollingDeltaY : 1.};
+}
+static uint64_t *p2entry(unsigned n) {
+  return p2log + P2_HEADER + n * P2_WORDS;
+}
+static unsigned p2DragVersion(NSEvent *event) {
+  if (!p2log || p2wheel || event.type != NSEventTypeLeftMouseDragged ||
+      event.windowNumber != p2window)
+    return 0;
+  NSPoint point = event.locationInWindow;
+  double x = point.x - p2base.x - 132.,
+         y = (point.y - p2base.y) / p2sign - 132.;
+  long step = lround(x / 3.), lane = lround((y - 1.5 * step) / 2.);
+  if (step < 0 || step > 240 || lane < 0 || fabs(x - 3. * step) > .01 ||
+      fabs(y - 1.5 * step - 2. * lane) > .01)
+    return 0;
+  unsigned n = (unsigned)(lane * 240 + (lane % 2 == 0 ? step : 240 - step));
+  if (!n || n >= P2_CAP || !p2entry(n)[1])
+    return 0;
+  return n;
+}
+static void p2handled(unsigned n, uint64_t tick, NSEvent *e) {
+  if (!p2log || !n || n >= P2_CAP ||
+      !(e.type == NSEventTypeLeftMouseDragged ||
+        e.type == NSEventTypeScrollWheel))
+    return;
+  uint64_t *rec = p2entry(n);
+  if (e.type == NSEventTypeScrollWheel)
+    p2scroll -= e.scrollingDeltaY;
+  rec[3] = (uint64_t)(int64_t)llround(p2scroll * 2);
+  rec[4] = (uint64_t)llround(e.timestamp * p2ticks);
+  atomic_store_explicit((_Atomic uint64_t *)&rec[2], tick,
+                        memory_order_release);
+}
+static void p2post(unsigned n, uint64_t scheduled, bool independent) {
+  if (n >= P2_CAP)
+    abort();
+  uint64_t *rec = p2entry(n);
+  rec[0] = scheduled;
+  rec[1] = mach_absolute_time();
+  atomic_store_explicit((_Atomic uint64_t *)&p2log[6], n, memory_order_release);
+  unsigned t = n % 480, step = t <= 240 ? t : 480 - t;
+  double x = 132. + 3. * step, y = 132. + 1.5 * step + 2. * (n / 240);
+  if (!independent) {
+    if (!g5_native_post(p2wheel ? 5 : 2, n, p2wheel ? 400. : x,
+                        p2wheel ? -1. : y))
+      abort();
+  } else if (p2wheel) {
+    CGEventRef ev =
+        CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, -1);
+    CGEventSetLocation(ev, p2scrollPoint);
+    CGEventSetIntegerValueField(ev, kCGEventSourceUserData,
+                                (int64_t)(magic | n));
+    CGEventPost(kCGHIDEventTap, ev);
+    CFRelease(ev);
+  } else {
+    NSPoint p = NSMakePoint(p2base.x + x, p2base.y + p2sign * y);
+    NSEvent *ev = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+                                     location:p
+                                modifierFlags:0
+                                    timestamp:CACurrentMediaTime()
+                                 windowNumber:p2window
+                                      context:nil
+                                  eventNumber:(NSInteger)(0x4c310000ULL | n)
+                                   clickCount:1
+                                     pressure:1.];
+    objc_setAssociatedObject(ev, &version_key, @(n),
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [NSApp postEvent:ev atStart:NO];
+  }
+}
+static int p2control(unsigned action, NSWindow *win) {
+  if (action == 11) {
+    p2dir = NSProcessInfo.processInfo.environment[@"RUSTUI_P2_MOTION_DIR"];
+    if (!p2dir)
+      return 0;
+    p2wheel = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"]
+        isEqualToString:@"scroll"];
+    p2regular = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_DRIVER"]
+        isEqualToString:@"regular"];
+    p2duration = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SECONDS"]
+        doubleValue];
+    if (p2duration < 1 || p2duration > 60)
+      return 0;
+    int fd = open([p2dir stringByAppendingPathComponent:@"inputs.bin"]
+                      .fileSystemRepresentation,
+                  O_CREAT | O_EXCL | O_RDWR, 0600);
+    size_t bytes = (P2_HEADER + P2_WORDS * P2_CAP) * sizeof(uint64_t);
+    if (fd < 0 || ftruncate(fd, bytes) != 0)
+      abort();
+    p2log = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (p2log == MAP_FAILED)
+      abort();
+    mach_timebase_info_data_t b;
+    mach_timebase_info(&b);
+    p2ticks = 1e9 * b.denom / b.numer;
+    p2log[0] = 0x503232;
+    p2log[1] = getpid();
+    p2log[2] = b.numer;
+    p2log[3] = b.denom;
+    p2log[7] = win.screen.maximumFramesPerSecond;
+    p2log[8] = win.windowNumber;
+    p2log[9] = p2wheel;
+    p2log[10] = p2regular;
+    p2log[11] = win.backingScaleFactor;
+    p2window = win.windowNumber;
+    NSView *v = win.contentView;
+
+    p2base =
+        [v convertPoint:NSMakePoint(0, v.isFlipped ? 0 : NSHeight(v.bounds))
+                 toView:nil];
+    p2sign = [v convertPoint:NSMakePoint(
+                                 0, v.isFlipped ? 1. : NSHeight(v.bounds) - 1.)
+                      toView:nil]
+                 .y -
+             p2base.y;
+    atexit(p2flushArrivals);
+    NSPoint sc =
+        [win convertPointToScreen:NSMakePoint(400, NSHeight(v.bounds) / 2)];
+    p2scrollPoint = CGPointMake(
+        sc.x, CGRectGetMaxY(CGDisplayBounds(CGMainDisplayID())) - sc.y);
+    return 1;
+  }
+  if (!p2log)
+    return 0;
+  if (!p2started) {
+    if (![[NSFileManager defaultManager]
+            fileExistsAtPath:[p2dir stringByAppendingPathComponent:@"ready"]])
+      return 1;
+    p2started = true;
+    if (!p2wheel && !g5_native_post(3, 0, 132, 132))
+      abort();
+    p2log[4] = mach_absolute_time() + (uint64_t)(1. * p2ticks);
+    p2log[5] = p2log[4] + llround(p2duration * p2ticks);
+    if (p2regular)
+      dispatch_async(
+          dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+            unsigned limit = (unsigned)llround(p2duration * 120.);
+            for (unsigned n = 1; n <= limit; n++)
+              @autoreleasepool {
+                uint64_t deadline =
+                    p2log[4] + llround((n - .5) * p2ticks / 120.);
+                // The feeder has its own clock. macOS may resume a sleeping
+                // thread late. Sleep for most of the period, then align the
+                // final 1.5 ms.
+                mach_wait_until(deadline - (uint64_t)(.0015 * p2ticks));
+                while (mach_absolute_time() < deadline) {
+                }
+
+                p2post(n, deadline, true);
+              }
+          });
+  }
+  uint64_t now = mach_absolute_time();
+  if (now >= p2log[5] + (uint64_t)(.35 * p2ticks)) {
+    if (!p2wheel)
+      g5_native_post(4, 0, 132, 132);
+    return 0;
+  }
+  if (!p2regular && now >= p2log[4] && now < p2log[5])
+    p2post(++p2count, now, false);
+  return 1;
+}

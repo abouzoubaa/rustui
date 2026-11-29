@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a realistic native typing workload and scene and screen checks for drag and scroll smoothness.
+
 - Add a Lab diagnostic for process CPU per edit, caret blink, drag move and displayed quad change.
 
 - Add opt-in Lab counters for the Stage P work audit.

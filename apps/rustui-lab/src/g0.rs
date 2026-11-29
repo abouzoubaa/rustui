@@ -22,6 +22,8 @@ use std::{
 mod audit;
 mod cpu;
 mod idle_fixture;
+mod motion;
+mod real_typing;
 
 const WIDTH: f32 = 1200.0;
 const HEIGHT: f32 = 800.0;
@@ -160,6 +162,7 @@ impl View for RootBridge {
 }
 
 struct NativeSurface {
+    motion_rows: bool,
     scroll_appearance: Option<(usize, gpui::TextStyle, gpui::Hsla, gpui::Hsla, gpui::Pixels)>,
     scroll_revision: u64,
     scene: Scene,
@@ -181,6 +184,7 @@ impl NativeSurface {
         };
         Self {
             scene,
+            motion_rows: std::env::var_os("RUSTUI_P2_MOTION_DIR").is_some(),
             scroll_appearance: None,
             scroll_revision: 0,
             lines: if matches!(scene, Scene::Log | Scene::Scroll) {
@@ -242,6 +246,7 @@ impl gpui::Render for NativeSurface {
             }
             #[cfg(feature = "p2-counters")]
             audit::list_render(self.lines.len());
+            let motion_rows = self.motion_rows;
             let lines = self.lines.clone();
             return gpui::div()
                 .size_full()
@@ -252,7 +257,15 @@ impl gpui::Render for NativeSurface {
                         #[cfg(feature = "p2-counters")]
                         audit::list_rows(range.len());
                         range
-                            .map(|i| gpui::div().id(i).h(gpui::px(24.0)).child(lines[i].clone()))
+                            .map(|i| {
+                                let row = gpui::div().id(i).h(gpui::px(24.0));
+                                let row = if motion_rows {
+                                    row.bg(gpui::rgb(motion::row_color(i)))
+                                } else {
+                                    row
+                                };
+                                row.child(lines[i].clone())
+                            })
                             .collect::<Vec<_>>()
                     })
                     .size_full()
@@ -696,6 +709,16 @@ fn playback(
 }
 
 pub fn run_cli(args: &[String]) -> Result<(), String> {
+    let motion_capture = std::env::var_os("RUSTUI_P2_MOTION_DIR").is_some();
+    if motion_capture && !cfg!(feature = "p2-motion-diagnostics") {
+        return Err("build the motion diagnostic with scripts/perf/build_p2_motion.sh".into());
+    }
+    let realistic = args == ["--p2-typing"];
+    let args = if realistic {
+        &["--g0-scene".into(), "typing".into()][..]
+    } else {
+        args
+    };
     let scene = args
         .get(1)
         .and_then(|value| Scene::parse(value))
@@ -721,6 +744,11 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
         .map(std::fs::read_to_string)
         .transpose()
         .map_err(|error| format!("could not read the Rust benchmark file: {error}"))?;
+    let document = if realistic {
+        Some(String::new())
+    } else {
+        document
+    };
     let bridge = Rc::new(RefCell::new(None));
     let slot = bridge.clone();
     let complete = Rc::new(Cell::new(false));
@@ -759,6 +787,15 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
             }
             let (owner, native) = mount(scene, single_line, document.clone(), app);
             *slot.borrow_mut() = Some(owner.clone());
+            #[cfg(feature = "p2-motion-diagnostics")]
+            if motion_capture {
+                motion::run(scene, result, app);
+                return;
+            }
+            if realistic {
+                real_typing::run(owner, result, app);
+                return;
+            }
             playback(
                 scene,
                 Duration::from_secs(seconds),
