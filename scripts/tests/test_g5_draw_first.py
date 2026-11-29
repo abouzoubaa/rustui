@@ -31,8 +31,10 @@ class DrawFirstTests(unittest.TestCase):
                   'assert!(fast_any_change_enabled());}\n}\n'
             )
             subprocess.run(['rustup','run','1.98.0','rustc','--edition=2024','--test',str(rust),'-o',str(binary)],cwd=ROOT,check=True)
-            subprocess.run([str(binary)],cwd=ROOT,env=env,check=True)
+            subprocess.run([str(binary)],cwd=ROOT,env=dict(env,RUSTUI_G5_PROFILE="0"),check=True)
             if sys.platform == 'darwin':
+                subprocess.run([str(binary), '--ignored', '--exact', 'change_present::profile_enables_both'],
+                               cwd=ROOT, env=env, check=True)
                 subprocess.run(
                     [str(binary), '--ignored', '--exact', 'change_present::profile_enables_both'],
                     cwd=ROOT, env=dict(env, RUSTUI_G5_PROFILE='1'), check=True,

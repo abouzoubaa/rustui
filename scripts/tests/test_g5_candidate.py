@@ -39,8 +39,10 @@ class CandidateStateTests(unittest.TestCase):
                 binary = folder / name
                 rust.write_text(source)
                 subprocess.run(['rustup', 'run', '1.98.0', 'rustc', '--edition=2024', '--test', str(rust), '-o', str(binary)], cwd=ROOT, env=env, check=True)
-                subprocess.run([str(binary)], cwd=ROOT, env=env, check=True)
+                subprocess.run([str(binary)], cwd=ROOT, env=dict(env, RUSTUI_G5_PROFILE="0"), check=True)
                 if name == 'scope' and sys.platform == 'darwin':
+                    subprocess.run([str(binary), '--ignored', '--exact', 'profile_enables_immediate'],
+                                   cwd=ROOT, env=env, check=True)
                     subprocess.run(
                         [str(binary), '--ignored', '--exact', 'profile_enables_immediate'],
                         cwd=ROOT, env=dict(env, RUSTUI_G5_PROFILE='1'), check=True,
