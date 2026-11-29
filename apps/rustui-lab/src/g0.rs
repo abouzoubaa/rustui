@@ -21,6 +21,7 @@ use std::{
 #[cfg(feature = "p2-counters")]
 mod audit;
 mod cpu;
+mod idle_fixture;
 
 const WIDTH: f32 = 1200.0;
 const HEIGHT: f32 = 800.0;
@@ -515,8 +516,7 @@ fn playback(
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 let focused = handle.update(cx, |_, window, app| {
-                    #[cfg(feature = "p2-counters")]
-                    if scene == Scene::Idle && audit::enabled() { return audit::focus_idle_field(window, app); }
+                    if scene == Scene::Idle && idle_fixture::active() { return idle_fixture::focus_idle_field(window, app); }
                     window.focus_next(app); window.focused(app).is_some() }).unwrap_or(false);
                 if focused { break; }
                 if Instant::now() >= deadline { eprintln!("G0 failed to focus the input"); cx.update(|app| app.quit()); return; }
@@ -524,8 +524,7 @@ fn playback(
             }
             cx.background_executor().timer(Duration::from_millis(100)).await;
             let _ = handle.update(cx, |_, window, app| {
-                #[cfg(feature = "p2-counters")]
-                if scene == Scene::Idle && audit::enabled() && native_input::enabled() {
+                if scene == Scene::Idle && idle_fixture::active() && native_input::enabled() {
                     assert!(native_input::post(0, 1, 0., 0.), "idle field native warmup");
                     return;
                 }
@@ -581,6 +580,19 @@ fn playback(
         let input_ready = owner.read_with(cx, |host, _| if scene == Scene::Idle { host.component().caret != "G0 idle caret" } else { true });
         if !input_ready { eprintln!("G0 caret did not receive warm-up input"); cx.update(|app| app.quit()); return; }
         let (scale, width, height) = handle.update(cx, |_, window, _| (window.scale_factor(), f32::from(window.viewport_size().width), f32::from(window.viewport_size().height))).unwrap();
+        if scene == Scene::Idle && let Some(dir) = std::env::var_os("RUSTUI_P2_1_SCK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            let rect = handle.update(cx, |_, w, a| idle_fixture::bounds(w,a)).unwrap().expect("focused caret bounds");
+            let x = f32::from(rect.origin.x) * scale;
+            let y = f32::from(rect.origin.y) * scale;
+            std::fs::write(dir.join("region"), format!("{} {} {} {}", std::process::id(), x, y, scale)).unwrap();
+            let until = Instant::now() + Duration::from_secs(20);
+            while !dir.join("ready").exists() {
+                assert!(Instant::now() < until, "ScreenCaptureKit observer did not become ready");
+                cx.background_executor().timer(Duration::from_millis(25)).await;
+            }
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+        }
         #[cfg(target_os = "macos")]
         let background_start = cpu::Background::start().expect("G-R2 host CPU start");
         eprintln!("RUSTUI_G0_LOG {{\"event\":\"start\",\"scene\":\"{}\",\"duration_s\":{},\"epoch_ms\":{:.6},\"mach\":{},\"input_hz\":{},\"scale\":{},\"width\":{},\"height\":{}}}", scene.name(), duration.as_secs(), epoch_ms(), gpui::fast_latency_tick(), scene.hz(), scale, width, height);
@@ -742,9 +754,8 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
                 );
             }
             let single_line = std::env::var("RUSTUI_G5_L7_SINGLE_LINE").as_deref() == Ok("1");
-            #[cfg(feature = "p2-counters")]
-            if scene == Scene::Idle && audit::enabled() {
-                audit::watch_idle_field(app);
+            if scene == Scene::Idle && idle_fixture::active() {
+                idle_fixture::watch_idle_field(app);
             }
             let (owner, native) = mount(scene, single_line, document.clone(), app);
             *slot.borrow_mut() = Some(owner.clone());

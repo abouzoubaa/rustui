@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a Lab diagnostic for process CPU per edit, caret blink, drag move and displayed quad change.
+
 - Add opt-in Lab counters for the Stage P work audit.
 
 - Enable the G5 input and editor latency profile by default on macOS. Set `RUSTUI_G5_PROFILE=0` to opt out.
