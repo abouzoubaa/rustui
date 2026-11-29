@@ -39,7 +39,3 @@ First 10-second background sample, in percent of one core.
 - Codex (Aperitif Renderer) (PID 63259), 12.62%.
 - Google Chrome Helper (Aperitif Renderer) (PID 69847), 6.16%.
 - com.apple.DriverKit-AppleBCMWLAN (PID 768), 0.79%.
-
-## Verification
-
-The frozen inventories matched by package, name and ignore flag before and after timing. All seven binary hashes matched at both ends. The full check passed with 1,875 passed, 7 ignored and 0 failed. Candidate source verification and all nine native Metal proofs passed. No test, CI rule or runner setting changed.
