@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 final class MotionObserver: NSObject, SCStreamOutput {
   let directory: URL
   let ledger: Data
+  let idle = ProcessInfo.processInfo.environment["RUSTUI_P2_SCENE"] == "idle"
   let scroll: Bool
   let queue = DispatchQueue(label: "p2.motion.pixels")
   var origin: (Int, Int)?
@@ -105,6 +106,13 @@ final class MotionObserver: NSObject, SCStreamOutput {
     }
     guard status == SCFrameStatus.complete.rawValue, let img = sample.imageBuffer else { return }
     precondition(CVPixelBufferGetWidth(img) == 2400 && CVPixelBufferGetHeight(img) == 1600)
+    if idle {
+      if !ready {
+        ready = true
+        try! Data().write(to: directory.appendingPathComponent("ready"))
+      }
+      return
+    }
     CVPixelBufferLockBaseAddress(img, .readOnly)
     let ptr = CVPixelBufferGetBaseAddress(img)!.assumingMemoryBound(to: UInt32.self)
     let stride = CVPixelBufferGetBytesPerRow(img) / 4

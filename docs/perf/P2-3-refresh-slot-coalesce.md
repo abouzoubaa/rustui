@@ -1,5 +1,7 @@
 # P2-3 — Drag and scroll at display refresh boundaries
 
+The [P2-3b load study](#p2-3b--isolate-screen-recording-from-the-cpu-comparison) below records the owner-directed follow-up.
+
 The candidate is `GPUI_FAST_REFRESH_SLOT_COALESCE=1`. A uses shipping coalescing, B enables the candidate, and C disables coalescing through the diagnostic-only motion control. All three use the G5 profile, synchronized display, damage off and buffered logging.
 
 **Decision: keep the candidate opt-in.** The screen oracle passed. None of the four workloads supplied a qualified A/B pair in the ticket timebox. The synchronized, regular-input functional run showed one-refresh motion on 663/663 drag intervals and 679/680 scroll intervals over six seconds. Five adjacent pairs are still needed to establish sustained cadence, latency and CPU.
@@ -18,7 +20,9 @@ The one-refresh share uses intervals between changes of the displayed position. 
 
 The runner checks thermal status and measures background CPU before each comparison arm and over its timed window. It excludes the Lab, its runner and screen sampler, Codex and its agents, WindowServer and kernel_task. The last two are reported separately. The ceiling is 10% of one core. A workload needs five qualified adjacent A/B pairs, alternating order. Each pair has a 20-minute quiet wait and at most three retries. C is a standalone reference and does not enter the verdict.
 
-## Reproduction
+## Original P2-3 reproduction
+
+The commands in this section describe the original SCK-based comparison at commit `001ea4354`. For current measurements use the P2-3b commands at the end of this report.
 
 ```sh
 out=target/headstart/p2-3
@@ -123,3 +127,98 @@ The following are the five highest background processes **during the lowest-load
 Both 300-step production-scene checks passed, including exact positions and movement direction. The deterministic scheduler tests exercised early, on-time and late arrivals, queued versions superseding earlier versions, a build crossing a slot boundary, and independent overlay submissions. The forced legacy capture took the rolling path and emitted the unsupported diagnostic. The observer checked 2,591 candidate images, 625 forced-legacy images and 25,900 reference images with zero failures.
 
 The repository check passed: 1,878 passed, 7 ignored, 0 failed. Candidate-mode source verification, exact reversal and replay of the latency and damage stacks, and all nine native Metal proofs passed. The standalone state-machine fixture also ran its configuration-specific tests. The production profile and its default coalescing policy are unchanged.
+
+## P2-3b — isolate screen recording from the CPU comparison
+
+Five no-Lab windows measured **19.63%, 24.28%, 21.24%, 84.18%, 19.06%** of one core. Median **21.24%**. **5/5** exceeded 10%.
+The owner’s idle stop rule applies. Step B stopped before the A/A control. The adoption gate is **INCONCLUSIVE**. The owner must decide the load rule before another CPU comparison.
+
+Each condition ran for 60 seconds. Five no-Lab anchors bracketed four blocks. Odd blocks ran focused Lab idle without and with recording, then regular drag without and with recording. Even blocks reversed that order. All Lab conditions used the same frozen binary, 1200 × 800 pt at 2×, the stock profile, synchronized drawables and damage off. Idle used a focused text field without scripted input. Background excludes the Lab, explicit benchmark and observer processes, Codex and its agents, WindowServer and kernel_task. The latter two are reported separately. System services such as replayd remain chargeable.
+
+| Condition | Windows | Background median % | Min–max % | replayd median % | AXVisualSupportAgent median % | WindowServer median % | kernel_task median % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mac-idle | 5 | 21.24 | 19.06–84.18 | 0.02 | 0.77 | 19.00 | 11.57 |
+| idle-off | 4 | 25.21 | 18.71–32.12 | 0.03 | 0.96 | 22.15 | 9.93 |
+| idle-on | 4 | 23.30 | 20.39–25.38 | 1.72 | 0.74 | 19.70 | 11.59 |
+| drag-off | 4 | 40.68 | 26.50–66.66 | 0.04 | 0.79 | 48.19 | 15.73 |
+| drag-on | 4 | 33.32 | 28.57–74.05 | 5.06 | 0.83 | 52.50 | 21.52 |
+
+### Change associated with recording
+
+Values below are medians of the four within-block recording-on minus recording-off differences, in percentage points of one core. A named process contributes only where it has a validated CPU delta in both arms. The remainder includes other system services and unrelated background variation. Positive deltas describe associations for this session.
+
+| Scene | Total background | replayd | AXVisualSupportAgent | Remaining background | Other processes with the three largest median increases |
+|---|---:|---:|---:|---:|---|
+| idle | -2.43 | +1.68 | -0.22 | -3.83 | bird +0.98, ServiceExtension +0.61, fileproviderd +0.35 |
+| drag | +6.82 | +5.00 | +0.03 | +1.70 | wifianalyticsd +0.51, PerfPowerServices +0.30, corebrightnessd +0.24 |
+
+For drag, the four total background differences were −38.09, +19.20, +4.97 and +8.67 points. This variation explains why the median paired difference is positive even though the four standalone drag-on readings have a lower median than drag-off. Each process column takes its own median, so the columns need not sum exactly. Recording consistently increased replayd activity. AXVisualSupportAgent showed little change during drag. Background variation was already present with no Lab or observer: mobileassetd and duetexpertd accounted for 53.75 points in the 84.18% idle window; even the other four idle windows exceeded the ceiling.
+
+### All load windows
+
+Percentages refer to one core. Each list ranks the ten busiest background PIDs over the full minute.
+
+| Block | Condition | Background % | WindowServer % | kernel_task % | Top ten processes (% CPU) |
+|---:|---|---:|---:|---:|---|
+| 1 | mac-idle | 19.63 | 21.40 | 11.58 | WidgetRenderer_Activities 3.78, cloudd 2.61, bird 2.50, com.apple.DriverKit-AppleBCMWLAN 1.08, launchd 0.95, fileproviderd 0.93, wifianalyticsd 0.68, AXVisualSupportAgent 0.65, airportd 0.62, rtcreportingd 0.53 |
+| 1 | idle-off | 32.12 | 22.28 | 9.93 | WidgetRenderer_Activities 4.98, rtcreportingd 4.78, cloudd 3.32, bird 2.73, launchd 1.65, com.apple.DriverKit-AppleBCMWLAN 1.52, fileproviderd 1.17, AXVisualSupportAgent 0.97, airportd 0.97, wifianalyticsd 0.95 |
+| 1 | idle-on | 25.38 | 21.28 | 13.24 | WidgetRenderer_Activities 3.69, bird 2.33, ServiceExtension 2.27, replayd 1.80, cloudd 1.80, fileproviderd 1.30, launchd 0.90, com.apple.DriverKit-AppleBCMWLAN 0.85, PerfPowerServices 0.77, corebrightnessd 0.75 |
+| 1 | drag-off | 66.66 | 47.55 | 16.56 | contactsd 16.51, MacInCallService 8.25, WidgetRenderer_Activities 5.07, bird 4.49, cloudd 2.32, launchd 1.52, fileproviderd 1.22, mobileassetd 1.20, logd 1.12, com.apple.DriverKit-AppleBCMWLAN 0.95 |
+| 1 | drag-on | 28.57 | 52.26 | 21.52 | replayd 5.05, WidgetRenderer_Activities 4.35, bird 3.10, cloudd 2.77, launchd 1.15, fileproviderd 0.92, logd 0.87, AXVisualSupportAgent 0.80, ServiceExtension 0.80, corebrightnessd 0.77 |
+| 2 | mac-idle | 24.28 | 20.93 | 11.57 | WidgetRenderer_Activities 3.78, bird 2.50, cloudd 2.20, fileproviderd 1.47, airportd 1.23, launchd 1.10, com.apple.DriverKit-AppleBCMWLAN 1.05, AXVisualSupportAgent 0.77, corebrightnessd 0.67, ControlCenter 0.62 |
+| 2 | drag-on | 74.05 | 52.25 | 21.52 | IMTransferAgent 8.37, com.apple.DriverKit-AppleBCMWLAN 5.47, replayd 4.97, WidgetRenderer_Activities 4.23, bird 3.02, opendirectoryd 2.30, launchd 1.62, cloudd 1.52, corespotlightd 1.25, logd 1.10 |
+| 2 | drag-off | 54.85 | 48.33 | 16.55 | duetexpertd 19.52, WidgetRenderer_Activities 5.10, bird 4.70, cloudd 2.33, com.apple.DriverKit-AppleBCMWLAN 2.28, fileproviderd 2.08, launchd 1.60, ServiceExtension 1.05, logd 0.93, AXVisualSupportAgent 0.80 |
+| 2 | idle-on | 25.16 | 20.50 | 11.59 | WidgetRenderer_Activities 3.59, bird 2.45, cloudd 2.12, replayd 1.82, ServiceExtension 1.22, fileproviderd 1.00, launchd 0.93, com.apple.DriverKit-AppleBCMWLAN 0.77, AXVisualSupportAgent 0.75, corebrightnessd 0.67 |
+| 2 | idle-off | 31.20 | 22.01 | 9.94 | WidgetRenderer_Activities 4.80, PerfPowerServices 3.22, cloudd 3.05, bird 2.79, runningboardd 2.72, launchd 1.85, fileproviderd 1.07, com.apple.DriverKit-AppleBCMWLAN 0.98, AXVisualSupportAgent 0.95, analyticsd 0.92 |
+| 3 | mac-idle | 21.24 | 19.00 | 9.92 | WidgetRenderer_Activities 3.55, bird 2.41, cloudd 2.41, fileproviderd 1.40, launchd 1.20, com.apple.DriverKit-AppleBCMWLAN 0.97, ServiceExtension 0.77, AXVisualSupportAgent 0.68, analyticsd 0.65, corebrightnessd 0.58 |
+| 3 | idle-off | 18.71 | 22.49 | 9.93 | WidgetRenderer_Activities 4.94, cloudd 2.12, launchd 1.63, airportd 1.15, com.apple.DriverKit-AppleBCMWLAN 1.02, AXVisualSupportAgent 0.93, corebrightnessd 0.72, ControlCenter 0.65, clocksyncd 0.57, nsurlsessiond 0.35 |
+| 3 | idle-on | 21.44 | 18.91 | 9.94 | WidgetRenderer_Activities 3.60, bird 2.35, cloudd 2.35, replayd 1.63, launchd 0.97, fileproviderd 0.88, com.apple.DriverKit-AppleBCMWLAN 0.73, corebrightnessd 0.73, AXVisualSupportAgent 0.72, ControlCenter 0.57 |
+| 3 | drag-off | 26.50 | 48.06 | 14.90 | bird 4.89, WidgetRenderer_Activities 4.77, cloudd 3.67, fileproviderd 2.12, launchd 1.45, com.apple.DriverKit-AppleBCMWLAN 0.88, logd 0.87, AXVisualSupportAgent 0.78, nsurlsessiond 0.58, ControlCenter 0.55 |
+| 3 | drag-on | 31.47 | 52.74 | 19.86 | replayd 5.07, WidgetRenderer_Activities 4.45, bird 2.98, cloudd 1.98, launchd 1.43, wifianalyticsd 1.17, com.apple.DriverKit-AppleBCMWLAN 1.13, fileproviderd 1.07, logd 0.88, AXVisualSupportAgent 0.85 |
+| 4 | mac-idle | 84.18 | 12.69 | 11.57 | mobileassetd 31.82, duetexpertd 21.93, WidgetRenderer_Activities 3.30, bird 2.48, cloudd 2.33, launchd 1.55, com.apple.DriverKit-AppleBCMWLAN 1.52, airportd 1.13, runningboardd 0.98, fseventsd 0.92 |
+| 4 | drag-on | 35.17 | 53.19 | 21.52 | replayd 5.15, WidgetRenderer_Activities 4.44, bird 2.72, cloudd 2.23, fileproviderd 1.63, launchd 1.25, wifianalyticsd 1.02, com.apple.DriverKit-AppleBCMWLAN 1.02, logd 0.90, AXVisualSupportAgent 0.87 |
+| 4 | drag-off | 26.50 | 48.36 | 13.25 | WidgetRenderer_Activities 5.04, bird 4.70, cloudd 2.32, launchd 1.43, fileproviderd 1.37, com.apple.DriverKit-AppleBCMWLAN 1.13, logd 0.85, AXVisualSupportAgent 0.83, ControlCenter 0.55, corebrightnessd 0.53 |
+| 4 | idle-on | 20.39 | 17.97 | 11.59 | WidgetRenderer_Activities 3.63, bird 2.45, cloudd 2.23, replayd 1.55, fileproviderd 1.37, launchd 0.98, com.apple.DriverKit-AppleBCMWLAN 0.80, AXVisualSupportAgent 0.75, corebrightnessd 0.73, ControlCenter 0.53 |
+| 4 | idle-off | 19.21 | 19.44 | 9.93 | WidgetRenderer_Activities 4.85, cloudd 2.22, launchd 1.78, AXVisualSupportAgent 0.97, com.apple.DriverKit-AppleBCMWLAN 0.93, airportd 0.78, corebrightnessd 0.72, ControlCenter 0.67, IntelligencePlatformComputeService 0.63, clocksyncd 0.57 |
+| 5 | mac-idle | 19.06 | 12.79 | 8.27 | WidgetRenderer_Activities 3.23, bird 2.50, cloudd 2.43, launchd 1.00, com.apple.DriverKit-AppleBCMWLAN 0.95, fileproviderd 0.93, AXVisualSupportAgent 0.80, corebrightnessd 0.65, ControlCenter 0.60, clocksyncd 0.53 |
+
+### Screen correctness
+
+These are independent 60-second ScreenCaptureKit runs with the regular driver. Every complete screen image was checked against the input ledger.
+
+| Workload | Arm | Input posts | Screen images | Visible changes | Failed images |
+|---|---|---:|---:|---:|---:|
+| drag | A | 7200 | 5977 | 5920 | 0 |
+| drag | B | 7200 | 6608 | 6586 | 0 |
+| scroll | A | 7200 | 6486 | 6391 | 0 |
+| scroll | B | 7200 | 6679 | 6677 | 0 |
+
+### Metal clock and CPU verdict
+
+The runner joins the painted card origin or list offset to the CPU draw and the committed drawable. For each positive presentedTime it resolves the position to the originating native event. A zero presentation time contributes to the unshown count. Repeated positions count as presentations and are excluded from the changed-position cadence. The P verdict uses process user + system seconds divided by attempted presents. Raw CPU seconds per second use the same 60-second window.
+
+| Workload | Qualified pairs | Cadence and input→present latency | CPU verdict |
+|---|---:|---|---|
+| Regular drag | 0/5 | Unmeasured under the comparison rule | INCONCLUSIVE |
+| Regular scroll | 0/5 | Unmeasured under the comparison rule | INCONCLUSIVE |
+
+The no-recording drag controls from the load diagnosis also exercised the Metal join for four full minutes. The table gives raw measurements from baseline arm A only. These minutes were selected by the diagnostic schedule and do not qualify for a paired verdict.
+
+| Block | Presented frames | Changed positions | One-refresh share % | Motion p95 ms | Input→Metal median / p95 ms | CPU ms/attempt | CPU s/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 6338 | 6338 | 86.52 | 16.67 | 32.80 / 33.15 | 3.140 | 0.332 |
+| 2 | 6177 | 6177 | 83.68 | 16.67 | 27.36 / 35.59 | 2.668 | 0.275 |
+| 3 | 6037 | 6037 | 80.86 | 16.67 | 27.18 / 35.49 | 2.946 | 0.297 |
+| 4 | 6075 | 6075 | 81.66 | 16.67 | 26.14 / 34.51 | 3.048 | 0.309 |
+
+Validation passed with 1,878 tests passed, 7 ignored and 0 failed in `scripts/check.sh`, 758 source-verification tests and all nine native Metal proofs. The phase switch remains off by default.
+
+Reproduce with the frozen tools and a fresh results directory:
+
+```sh
+out=target/headstart/p2-3b
+scripts/perf/build_p2_motion.sh "$out/bin"
+for stage in load-study oracle pairs; do
+  python3 scripts/perf/run_p2_refresh_slots.py "$out/bin" "$out/captures" "$stage" || break
+done
+```

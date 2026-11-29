@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Measure drag and scroll cadence on synchronized Metal drawables, with separate screen correctness captures.
+
 - Add an opt-in macOS experiment that coalesces motion at display refresh boundaries.
 
 - Add a realistic native typing workload and scene and screen checks for drag and scroll smoothness.

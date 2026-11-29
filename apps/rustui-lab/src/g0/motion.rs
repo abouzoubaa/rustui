@@ -9,10 +9,16 @@ pub(super) fn row_color(index: usize) -> u32 {
 
 #[cfg(feature = "p2-motion-diagnostics")]
 pub(super) fn run(scene: Scene, complete: Rc<Cell<bool>>, app: &mut App) {
-    assert!(matches!(scene, Scene::Drag | Scene::Scroll));
+    assert!(matches!(scene, Scene::Drag | Scene::Scroll | Scene::Idle));
     app.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_secs(2)).await;
         let h = cx.update(|a| a.windows()[0]);
+        if scene == Scene::Idle {
+            assert!(
+                h.update(cx, |_, w, app| idle_fixture::focus_idle_field(w, app))
+                    .unwrap()
+            );
+        }
         let (size, scale) = h
             .update(cx, |_, w, _| (w.viewport_size(), w.scale_factor()))
             .unwrap();

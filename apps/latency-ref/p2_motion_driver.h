@@ -22,7 +22,7 @@ typedef struct {
 static P2Arrival p2arrivals[P2_CAP];
 static unsigned p2arrived;
 // Read the process CPU counters at the same Mach boundaries used by SCK.
-static bool p23measure;
+static bool p23measure, p23idle;
 typedef struct {
   uint64_t tick;
   struct rusage usage;
@@ -142,6 +142,7 @@ static int p2control(unsigned action, NSWindow *win) {
     if (!p2dir)
       return 0;
     p23measure = [NSProcessInfo.processInfo.environment[@"RUSTUI_P23_MEASURE"] isEqualToString:@"1"];
+    p23idle = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"] isEqualToString:@"idle"];
     p2wheel = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"]
         isEqualToString:@"scroll"];
     p2regular = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_DRIVER"]
@@ -197,14 +198,14 @@ static int p2control(unsigned action, NSWindow *win) {
             fileExistsAtPath:[p2dir stringByAppendingPathComponent:@"ready"]])
       return 1;
     p2started = true;
-    if (!p2wheel && !g5_native_post(3, 0, 132, 132))
+    if (!p23idle && !p2wheel && !g5_native_post(3, 0, 132, 132))
       abort();
     p2log[4] = mach_absolute_time() + (uint64_t)((p23measure ? 3. : 1.) * p2ticks);
     p2log[5] = p2log[4] + llround(p2duration * p2ticks);
     if (p23measure) {
       p23scheduleCpu(p2log[4], p2log[5]);
     }
-    if (p2regular)
+    if (!p23idle && p2regular)
       dispatch_async(
           dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
             unsigned limit = (unsigned)llround(p2duration * 120.);
@@ -235,11 +236,11 @@ static int p2control(unsigned action, NSWindow *win) {
               p23seconds(p23cpu[1].usage.ru_utime) - p23seconds(p23cpu[0].usage.ru_utime),
               p23seconds(p23cpu[1].usage.ru_stime) - p23seconds(p23cpu[0].usage.ru_stime));
     }
-    if (!p2wheel)
+    if (!p23idle && !p2wheel)
       g5_native_post(4, 0, 132, 132);
     return 0;
   }
-  if (!p2regular && now >= p2log[4] && now < p2log[5])
+  if (!p23idle && !p2regular && now >= p2log[4] && now < p2log[5])
     p2post(++p2count, now, false);
   return 1;
 }

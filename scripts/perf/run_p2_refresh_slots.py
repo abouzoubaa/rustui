@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare native motion on the same frozen Lab binary and SCK observer."""
+"""Measure synchronized Lab drawables; run the screen correctness oracle separately."""
 import argparse
 import ctypes
 import hashlib
@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from p23_metal import metal_motion
 from relative_cpu import account, snapshot
 from run_p2_motion import distribution, summarize
 from run_relative import LoadError, arm_load, load_rule, preflight, thermal, verdict
@@ -51,7 +52,7 @@ def screen_input(folder, header):
     return distribution(rows)
 
 
-def capture(tools, folder, scene, driver, arm, seconds, legacy=False):
+def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=True):
     folder.mkdir()
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("RUSTUI_", "GPUI_FAST_", "DYLD_INSERT_"))}
@@ -61,6 +62,9 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False):
                RUSTUI_G5_PROFILE="1", RUSTUI_DAMAGE="0", GPUI_FAST_NO_DISPLAY_SYNC="0",
                RUSTUI_P23_MEASURE="1", GPUI_FAST_REFRESH_SLOT_COALESCE=str(int(arm == "B")),
                RUSTUI_P2_DISABLE_COALESCE=str(int(arm == "C")))
+    if scene == "idle":
+        # Also activates the existing focused-field fixture for both idle arms.
+        env["RUSTUI_P2_1_SCK_DIR"] = str(folder)
     if legacy:
         env["GPUI_FAST_FORCE_LEGACY_LINK"] = "1"
     config = {k: v for k, v in env.items() if k.startswith(("RUSTUI_", "GPUI_FAST_"))}
@@ -72,7 +76,11 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False):
         return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
     with (folder / "pixels.log").open("w") as pixels, (folder / "app.log").open("w") as log:
-        obs = subprocess.Popen([tools / "pixels", folder], stdout=pixels, stderr=pixels)
+        if observer:
+            obs = subprocess.Popen([tools / "pixels", folder], env=env, stdout=pixels, stderr=pixels)
+        else:
+            obs = None
+            (folder / "ready").touch()
         try:
             app = subprocess.Popen([tools / "lab", "--g0-scene", scene], env=env, stdout=log, stderr=log)
             try:
@@ -86,7 +94,7 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False):
                             header = struct.unpack("<12Q", data)
                             if header[5] > header[4] > 0:
                                 break
-                    if time.monotonic() > ready or app.poll() is not None or obs.poll() is not None:
+                    if time.monotonic() > ready or app.poll() is not None or (obs and obs.poll() is not None):
                         raise RuntimeError(f"native clock or SCK failed to start: {folder}")
                     time.sleep(0.04)
                 if header[0] != 0x503232 or header[1] != app.pid or header[7] != 120 or header[11] != 2:
@@ -106,16 +114,25 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False):
                     app.kill()
                     app.wait()
         finally:
-            (folder / "stop").touch()
-            try:
-                if obs.wait(timeout=10):
-                    raise RuntimeError(f"SCK observer failed: {folder}")
-            except subprocess.TimeoutExpired:
-                obs.kill()
-                obs.wait()
-                raise
-    result = summarize(folder)
-    result["input_to_sck_ms"] = screen_input(folder, header)
+            if obs is not None:
+                (folder / "stop").touch()
+                try:
+                    if obs.wait(timeout=10):
+                        raise RuntimeError(f"SCK observer failed: {folder}")
+                except subprocess.TimeoutExpired:
+                    obs.kill()
+                    obs.wait()
+                    raise
+    result = {"observer":observer}
+    if observer and scene != "idle":
+        result.update(summarize(folder))
+        result["input_to_sck_ms"] = screen_input(folder, header)
+    if scene == "idle":
+        ledger = (folder / "inputs.bin").read_bytes()
+        if struct.unpack_from("<Q", ledger, 6*8)[0]:
+            raise ValueError("unexpected native input in idle capture")
+        if observer and "STATUS 0 " not in (folder / "pixels.log").read_text():
+            raise ValueError("idle observer did not receive any complete measured frames")
     lines = (folder / "app.log").read_text().splitlines()
     expected = "false" if arm == "C" else "true"
     if f"P2_CONFIG profile=true coalesce={expected} viewport=1200x800@2" not in lines:
@@ -124,14 +141,21 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False):
     unsupported = any("GPUI_FAST_REFRESH_SLOT_COALESCE unsupported" in line for line in lines)
     if phase != (arm == "B" and not legacy) or unsupported != legacy:
         raise ValueError(f"unexpected phase source: phase={phase}, unsupported={unsupported}")
+    events = []
     counts = Counter()
     for line in lines:
         if line.startswith("RUSTUI_PX4_LOG "):
             event = json.loads(line.split(" ", 1)[1])
+            events.append(event)
             if header[4] <= event.get("mach", -1) < header[5]:
                 counts[event["event"]] += 1
+    sync = [e["values"][1] for e in events if e.get("kind") == "metal_layer"]
+    if not sync or any(value != 1 for value in sync):
+        raise ValueError("Metal display sync was not continuously enabled")
     if not counts["draw"] or not counts["attempt"]:
         raise ValueError("missing timed draws/present attempts")
+    if scene != "idle":
+        result["metal"] = metal_motion(events, (folder / "inputs.bin").read_bytes(), scene)
     marks = [line.split() for line in lines if line.startswith("P23_CPU ")]
     if len(marks) != 1:
         raise ValueError("missing process CPU boundaries")
@@ -149,7 +173,7 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False):
     if seconds == 60:
         try:
             result["load"] = account(begin, end, app.pid, cpu, seconds, minimum=59,
-                                     harness_pids=(os.getpid(), obs.pid))
+                                     harness_pids=(os.getpid(), obs.pid) if obs else (os.getpid(),), details=True)
         except ValueError as error:
             result["accounting_error"] = str(error)
     write(folder / "result.json", result)
@@ -177,7 +201,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tools", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("stage", choices=("functional", "reference", "pairs"))
+    parser.add_argument("stage", choices=("functional", "reference", "pairs", "load-study", "oracle"))
     parser.add_argument("--stop-epoch", type=float, default=float("inf"))
     args = parser.parse_args()
     out, tools = args.out.resolve(), args.tools.resolve()
@@ -190,6 +214,29 @@ def main():
     if manifest.exists() and json.loads(manifest.read_text()) != build:
         raise ValueError("frozen executables changed")
     write(manifest, build)
+    if args.stage == "load-study":
+        from p23_load_study import study
+        study(tools, out, capture, write)
+        return
+    if args.stage == "oracle":
+        failed = []
+        for scene, arms in (("drag", "AB"), ("scroll", "BA")):
+            for arm in arms:
+                folder = out / f"oracle-{scene}-{arm}"
+                if not (folder / "result.json").is_file():
+                    capture(tools, folder, scene, "regular", arm, 60)
+                r = json.loads((folder / "result.json").read_text())
+                print(folder.name, r["displayed"], "images,", len(r["failures"]), "failures", flush=True)
+                if r["failures"]:
+                    failed.append(folder.name)
+        if failed:
+            raise ValueError(f"screen oracle failures in {', '.join(failed)}")
+        return
+    if args.stage == "pairs":
+        study = json.loads((out / "idle-decision.json").read_text())
+        if study["stop_B"]:
+            print("D: idle exceeds the ceiling in most samples; B stopped", flush=True)
+            return
     for driver in ("regular", "posted"):
         for scene in ("drag", "scroll"):
             base = f"{scene}-{driver}"
@@ -217,7 +264,7 @@ def main():
     # Visit each workload before retrying later pair numbers. A noisy first
     # workload should not consume the other three workloads' entire timebox.
     for n in range(1, 6):
-        for driver in ("regular", "posted"):
+        for driver in ("regular",):
             for scene in ("drag", "scroll"):
                 if time.time() + 160 > args.stop_epoch:
                     print("measurement timebox", flush=True)
@@ -247,7 +294,7 @@ def main():
                             break
                         try:
                             actual = "A" if arm in "XY" else arm
-                            r = capture(tools, attempt/arm, scene, driver, actual, 60)
+                            r = capture(tools, attempt/arm, scene, driver, actual, 60, observer=False)
                             if "accounting_error" in r:
                                 raise LoadError(r["accounting_error"])
                             arm_load(r["load"]["one_core_percent"], arm)

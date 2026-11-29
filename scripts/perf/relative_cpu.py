@@ -111,7 +111,7 @@ def interval(a, b, key, minimum):
     return elapsed, v0, v1
 
 
-def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harness_pids=()):
+def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harness_pids=(), details=False):
     if not a["boot"] or a["boot"] != b["boot"] or not a["cores"] or a["cores"] != b["cores"]:
         raise ValueError("host identity or CPU capacity changed")
     cores = a["cores"]
@@ -169,7 +169,14 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harn
                    50 * cores * sum(s[k][1] for s in (a, b) for k in ("kernel", "ps")) / hh)
     if lower > background + uncertainty:
         raise ValueError(f"PID sum {lower:.2f}% exceeds host residual {background:.2f}%")
-    return dict(codex_pids=sorted(codex), codex_one_core_percent=codex_pct,
+    diagnostic = {}
+    if details:
+        by_name = {}
+        for rate, _, path in others:
+            name = os.path.basename(path)
+            by_name[name] = by_name.get(name, 0.0) + rate
+        diagnostic = dict(top10=others[:10], background_by_name=by_name)
+    return dict(**diagnostic, codex_pids=sorted(codex), codex_one_core_percent=codex_pct,
                 harness_pids=sorted(harness), harness_one_core_percent=harness_pct,
                 one_core_percent=background, window_server_one_core_percent=system_pct,
                 kernel_task_one_core_percent=kernel_pct, host_one_core_percent=host_pct,

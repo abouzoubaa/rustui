@@ -8,6 +8,8 @@ Compare the shipping profile in both frozen executables. It defaults to on for m
 
 Before **each** measured arm, sample background CPU for 10 seconds. During that arm, sample across the entire measured window. Both readings must be at most 10% of **one core**. Exclude the measured app, the runner and its sampler, Codex/ChatGPT and their shells and agents, WindowServer, and kernel_task. Report WindowServer and kernel_task separately. Processes with unverified ancestry or CPU deltas remain in background load. The same checks apply to the A/A control. Preserve rejected attempts and their reasons. The P1b test-runner trial retains its original protocol.
 
+Run CPU comparison pairs and their identical-binary A/A control with screen recording off. For motion workloads, use synchronized Metal drawable presentation timestamps joined to the position actually drawn and to the original input ledger for cadence and input latency. Record process user + system CPU per attempted present and per second. Run the ScreenCaptureKit pixel oracle separately for each arm and workload. Its CPU measurements are ineligible for the P verdict. The 10% ceiling and process exclusions above apply throughout the CPU comparison.
+
 ## Profiling captures
 
 For the six P2-0 diagnostic captures, attribute CPU samples only to the RustUI Lab PID during its measured window. Before each capture, launch the frozen executable and allow at least 60 seconds for the macOS first-launch check, then take the starting load sample. Record 10-second background CPU samples and the top five background processes immediately before and after each capture, along with whole-window load and thermal status. Use the same CPU exclusions and one-core units as the paired runner.
