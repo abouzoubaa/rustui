@@ -216,12 +216,16 @@ impl TaffyLayoutEngine {
         );
 
         crate::fast::layout::replay_pending_measures(self, window, cx);
+        #[cfg(feature = "test-support")]
+        crate::p2_work::before_solve(&self.taffy, id.into());
         let mut measures = crate::fast::stats::begin_measure_tally(self);
         self.taffy
             .compute_layout_with_measure(
                 id.into(),
                 available_space.into(),
                 |input, _id, node_context, style| {
+                    #[cfg(feature = "test-support")]
+                    crate::p2_work::leaf(_id);
                     taffy::compute_leaf_layout(
                         input,
                         style,
@@ -353,6 +357,8 @@ impl TaffyLayoutEngine {
             return layout;
         }
 
+        #[cfg(feature = "test-support")]
+        crate::p2_work::computed(id.into());
         let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
         let layout_location = layout.location;
         let layout_size = layout.size;

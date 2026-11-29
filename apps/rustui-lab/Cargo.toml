@@ -8,11 +8,10 @@ publish.workspace = true
 description = "Compatibility launcher for RustUI Playground"
 
 [features]
-p2-counters = ["dep:bench_metrics", "dep:gpui", "rustui/p2-counters"]
+p2-counters = ["dep:bench_metrics", "rustui/p2-counters"]
 
 [dependencies]
 bench_metrics = { package = "gpui-pre-bench-metrics", version = "=0.3.12", optional = true }
-gpui = { workspace = true, features = ["test-support"], optional = true }
 libc = "=0.2.190"
 rustui.workspace = true
 rustui-playground = { path = "../rustui-playground" }

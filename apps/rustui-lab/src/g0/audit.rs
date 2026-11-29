@@ -1,7 +1,47 @@
 //! Passive observations at existing playback wakes. This module is absent from shipping builds.
 use std::{cell::Cell, mem::size_of_val, sync::OnceLock, time::Duration};
 
-use gpui::{Scene, Window};
+use rustui::gpui::{self, App, Entity, Focusable as _, Scene, Window};
+use rustui::gpui_component::input::InputState;
+
+thread_local! {
+    static IDLE_FIELD: std::cell::RefCell<Option<Entity<InputState>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn watch_idle_field(app: &App) {
+    app.observe_new::<InputState>(|_, _, cx| {
+        IDLE_FIELD.with(|slot| slot.replace(Some(cx.entity())));
+    })
+    .detach();
+}
+
+pub(super) fn focus_idle_field(window: &mut Window, app: &mut App) -> bool {
+    IDLE_FIELD.with_borrow(|field| {
+        field.as_ref().is_some_and(|field| {
+            let focus = field.read(app).focus_handle(app);
+            window.focus(&focus, app);
+            focus.is_focused(window)
+        })
+    })
+}
+
+pub(super) fn idle_caret(window: &Window, app: &App) -> Option<bool> {
+    IDLE_FIELD.with_borrow(|field| {
+        let field = field.as_ref()?.read(app);
+        if !field.focus_handle(app).is_focused(window) {
+            return None;
+        }
+        let (bounds, _) = field.cursor_layout()?;
+        let bounds = bounds.scale(window.scale_factor());
+        Some(window.painted_scene().quads.iter().any(|q| {
+            let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() <= 1.0;
+            near(q.bounds.origin.x, bounds.origin.x)
+                && near(q.bounds.origin.y, bounds.origin.y)
+                && near(q.bounds.size.width, bounds.size.width)
+                && near(q.bounds.size.height, bounds.size.height)
+        }))
+    })
+}
 
 pub(super) fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -70,6 +110,7 @@ fn primitives(scene: &Scene) -> (usize, usize) {
 
 #[derive(Clone, Copy, Default)]
 struct Snapshot {
+    internal: gpui::p2_work::Snapshot,
     frames: u64,
     built: u64,
     reused: u64,
@@ -87,6 +128,7 @@ impl Snapshot {
         let a = bench_metrics::allocation_stats().expect("use the diagnostic Lab executable");
         let (host_renders, hover_rows) = rustui::p2_counters::observed();
         Self {
+            internal: gpui::p2_work::snapshot(),
             host_renders,
             hover_rows,
             frames: s.frames,
@@ -111,6 +153,7 @@ struct Observation {
 pub(super) struct Capture {
     previous: Snapshot,
     samples: Vec<Observation>,
+    types_at_start: Vec<(&'static str, u64)>,
     dropped: usize,
 }
 
@@ -124,6 +167,7 @@ impl Capture {
         WORK.with(|w| w.set(Work::default()));
         Self {
             previous: Snapshot::take(window),
+            types_at_start: gpui::p2_work::rendered_types(),
             samples,
             dropped: 0,
         }
@@ -144,6 +188,18 @@ impl Capture {
         self.samples.push(Observation {
             tick,
             counters: Snapshot {
+                internal: gpui::p2_work::Snapshot {
+                    rendered: now.internal.rendered - last.internal.rendered,
+                    notified_views: now.internal.notified_views - last.internal.notified_views,
+                    invalidating_entities: now.internal.invalidating_entities
+                        - last.internal.invalidating_entities,
+                    prepainted: now.internal.prepainted - last.internal.prepainted,
+                    bounds_computed: now.internal.bounds_computed - last.internal.bounds_computed,
+                    solver_dirty: now.internal.solver_dirty - last.internal.solver_dirty,
+                    leaves_computed: now.internal.leaves_computed - last.internal.leaves_computed,
+                    inserted: now.internal.inserted - last.internal.inserted,
+                    replayed: now.internal.replayed - last.internal.replayed,
+                },
                 host_renders: now.host_renders - last.host_renders,
                 hover_rows: now.hover_rows - last.hover_rows,
                 frames: now.frames - last.frames,
@@ -161,6 +217,16 @@ impl Capture {
     }
 
     pub(super) fn flush(self) {
+        for (name, total) in gpui::p2_work::rendered_types() {
+            let start = self
+                .types_at_start
+                .iter()
+                .find(|(old, _)| *old == name)
+                .map_or(0, |(_, n)| *n);
+            if total > start {
+                eprintln!("P2_RENDER_TYPE {} {}", total - start, name);
+            }
+        }
         assert_eq!(self.dropped, 0, "diagnostic observation buffer overflow");
         for sample in self.samples {
             let Observation {
@@ -170,6 +236,20 @@ impl Capture {
                 primitives,
                 scene_bytes,
             } = sample;
+            let c = s.internal;
+            eprintln!(
+                "P2_FRAME {{\"draws\":{},\"tick\":{tick},\"rendered\":{},\"notified_views\":{},\"invalidating_entities\":{},\"prepainted\":{},\"bounds_computed\":{},\"solver_dirty\":{},\"leaves_computed\":{},\"inserted\":{},\"replayed\":{}}}",
+                s.frames,
+                c.rendered,
+                c.notified_views,
+                c.invalidating_entities,
+                c.prepainted,
+                c.bounds_computed,
+                c.solver_dirty,
+                c.leaves_computed,
+                c.inserted,
+                c.replayed
+            );
             eprintln!(
                 "P2_WORK {{\"tick\":{tick},\"draws\":{},\"views_built\":{},\"views_reused\":{},\"measure_calls\":{},\"style_writes\":{},\"process_allocations\":{},\"allocated_bytes\":{},\"host_renders\":{},\"hover_rows\":{},\"root_bodies\":{},\"list_renders\":{},\"cloned_line_handles\":{},\"rows_built\":{},\"last_scene_primitives\":{primitives},\"last_scene_primitive_bytes\":{scene_bytes}}}",
                 s.frames,
@@ -193,6 +273,29 @@ impl Capture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probe_distinguishes_new_replayed_and_clipped_primitives() {
+        let bounds = gpui::Bounds::new(
+            gpui::point(0.0.into(), 0.0.into()),
+            gpui::size(10.0.into(), 10.0.into()),
+        );
+        let mut source = Scene::default();
+        let start = gpui::p2_work::snapshot();
+        source.insert_primitive(gpui::Quad {
+            bounds,
+            content_mask: gpui::ContentMask { bounds },
+            ..Default::default()
+        });
+        source.insert_primitive(gpui::Quad::default());
+        let mut destination = Scene::default();
+        destination.replay(0..source.len(), &source);
+        assert_eq!((source.quads.len(), destination.quads.len()), (1, 1));
+        let end = gpui::p2_work::snapshot();
+        let active = u64::from(enabled());
+        assert_eq!(end.inserted - start.inserted, 2 * active);
+        assert_eq!(end.replayed - start.replayed, active);
+    }
 
     #[test]
     fn primitive_payload_counts_initialized_elements_without_capacity_or_scene_metadata() {

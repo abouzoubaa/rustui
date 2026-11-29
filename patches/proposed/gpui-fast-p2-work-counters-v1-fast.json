@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "name": "gpui-fast-p2-work-counters-v1-fast",
+  "patch": "gpui-fast-p2-work-counters-v1-fast.patch",
+  "patch_sha256": "34cd2d288713d9f6b66282d97cecaea37994ac8b7b3f8e2037af232f4db817e3",
+  "files": {
+    "vendor/gpui-fast-0.1.14/src/gpui.rs": {
+      "pre_sha256": "cca304d93eeded78357b94eb7b93ff595d7c20240bb93b5cdccad856a515e5b6",
+      "post_sha256": "3a6061a937bd711ff4df11e196b4fe949078e2822a0e218244f56be2b0b72d04"
+    },
+    "vendor/gpui-fast-0.1.14/src/window.rs": {
+      "pre_sha256": "bf0a1b71c513bea975c710352492e97b8c3049310d5d0d4c39a33eab8152ab91",
+      "post_sha256": "4bf5a278cf313cb2a08b7dc777ca27089a45486cb3d350c2c506e1295be6c5fc"
+    },
+    "vendor/gpui-fast-0.1.14/src/app.rs": {
+      "pre_sha256": "b5ae838ee46a58b7c2f1480790e3cc387276a8b48ad5b4bd610a8ffcab5e8121",
+      "post_sha256": "1aff412dd154694b967d51745ee8fe2b2fbe1811b4e3fd55064a854b6d9c4ce3"
+    },
+    "vendor/gpui-fast-0.1.14/src/element.rs": {
+      "pre_sha256": "8ffe41197465c06f050821569ffdaa7f2037dd432f0c52b867d8c04058e55f59",
+      "post_sha256": "8b4ba648ff12ee8f91a07d353529d9ae29d2360481dacbea23f8fb3ce23f353a"
+    },
+    "vendor/gpui-fast-0.1.14/src/view.rs": {
+      "pre_sha256": "468c95349c919875cd693e2e5b39df8c8131377c90cf74ba10bc9ccf0802e9d2",
+      "post_sha256": "8e000b2be6904a491c824dc50adf2cbf860f5d240831c847da60b4c9e30ca895"
+    },
+    "vendor/gpui-fast-0.1.14/src/taffy.rs": {
+      "pre_sha256": "8086381577b4e5f298e46c9f50a4a0ddc221016d0024c1dde9911658e0e54859",
+      "post_sha256": "e6325ab2c475e1f8e6d422fe2e3701bb497e7772e76bcbb279efc56390a0ff50"
+    },
+    "vendor/gpui-fast-0.1.14/src/scene.rs": {
+      "pre_sha256": "02bef6050d5f5b0e44bc28bf4e5e87554a85da4825cd0233dfc9c46abe083675",
+      "post_sha256": "bb1c946f31adb4955a4fca6fda680f72a1e795283d3678bdad2132fcc8b0abb0"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/p2_work.rs": {
+      "pre_sha256": null,
+      "post_sha256": "7c7f9d08ba15516207306c92f4a843ceedcad2c2eca60026f77de4ee1a0fe794"
+    },
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "51f65d86ec36f249b3b7fc029beecbd1a4640a485daad52cc11639d413f1ee75",
+      "post_sha256": "53992b468426058ab710935cf7d79e4276f11da105bc2360896df8ad4245f0c4"
+    },
+    "crates/rustui-gpui-fast/src/gpui.rs": {
+      "pre_sha256": "cca304d93eeded78357b94eb7b93ff595d7c20240bb93b5cdccad856a515e5b6",
+      "post_sha256": "3a6061a937bd711ff4df11e196b4fe949078e2822a0e218244f56be2b0b72d04"
+    },
+    "crates/rustui-gpui-fast/src/window.rs": {
+      "pre_sha256": "bf0a1b71c513bea975c710352492e97b8c3049310d5d0d4c39a33eab8152ab91",
+      "post_sha256": "4bf5a278cf313cb2a08b7dc777ca27089a45486cb3d350c2c506e1295be6c5fc"
+    },
+    "crates/rustui-gpui-fast/src/app.rs": {
+      "pre_sha256": "b5ae838ee46a58b7c2f1480790e3cc387276a8b48ad5b4bd610a8ffcab5e8121",
+      "post_sha256": "1aff412dd154694b967d51745ee8fe2b2fbe1811b4e3fd55064a854b6d9c4ce3"
+    },
+    "crates/rustui-gpui-fast/src/element.rs": {
+      "pre_sha256": "8ffe41197465c06f050821569ffdaa7f2037dd432f0c52b867d8c04058e55f59",
+      "post_sha256": "8b4ba648ff12ee8f91a07d353529d9ae29d2360481dacbea23f8fb3ce23f353a"
+    },
+    "crates/rustui-gpui-fast/src/view.rs": {
+      "pre_sha256": "468c95349c919875cd693e2e5b39df8c8131377c90cf74ba10bc9ccf0802e9d2",
+      "post_sha256": "8e000b2be6904a491c824dc50adf2cbf860f5d240831c847da60b4c9e30ca895"
+    },
+    "crates/rustui-gpui-fast/src/taffy.rs": {
+      "pre_sha256": "8086381577b4e5f298e46c9f50a4a0ddc221016d0024c1dde9911658e0e54859",
+      "post_sha256": "e6325ab2c475e1f8e6d422fe2e3701bb497e7772e76bcbb279efc56390a0ff50"
+    },
+    "crates/rustui-gpui-fast/src/scene.rs": {
+      "pre_sha256": "02bef6050d5f5b0e44bc28bf4e5e87554a85da4825cd0233dfc9c46abe083675",
+      "post_sha256": "bb1c946f31adb4955a4fca6fda680f72a1e795283d3678bdad2132fcc8b0abb0"
+    },
+    "crates/rustui-gpui-fast/src/fast/p2_work.rs": {
+      "pre_sha256": null,
+      "post_sha256": "7c7f9d08ba15516207306c92f4a843ceedcad2c2eca60026f77de4ee1a0fe794"
+    },
+    "crates/rustui-gpui-fast/.cargo-checksum.json": {
+      "pre_sha256": "51f65d86ec36f249b3b7fc029beecbd1a4640a485daad52cc11639d413f1ee75",
+      "post_sha256": "53992b468426058ab710935cf7d79e4276f11da105bc2360896df8ad4245f0c4"
+    }
+  }
+}

@@ -3921,6 +3921,8 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+        #[cfg(feature = "test-support")]
+        crate::p2_work::frame();
         crate::fast::change_present::drawn(self.handle.window_id());
         crate::fast::latency_breakdown::draw(self.handle.window_id());
         let f0_frame = f0_frame_start();
