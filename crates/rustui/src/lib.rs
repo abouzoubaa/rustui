@@ -71,6 +71,10 @@ pub mod theme;
 pub mod view;
 
 pub use animation::offset::{SpringOffset, SpringOffsetError};
+#[cfg(feature = "p2-counters")]
+#[doc(hidden)]
+pub mod p2_counters;
+
 pub use gpui;
 pub use gpui::{App, AssetSource, Result as AssetResult, SharedString};
 pub use gpui_component;

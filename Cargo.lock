@@ -6090,6 +6090,8 @@ dependencies = [
 name = "rustui-lab"
 version = "0.5.0"
 dependencies = [
+ "gpui-fast",
+ "gpui-pre-bench-metrics",
  "libc",
  "rustui",
  "rustui-playground",

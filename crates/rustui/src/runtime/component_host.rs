@@ -445,6 +445,8 @@ impl<V: View> ComponentHost<V> {
 
 impl<V: View> Render for ComponentHost<V> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(feature = "p2-counters")]
+        crate::p2_counters::rendered_host();
         let control_font_size = gpui_component::Theme::global(cx).font_size;
         let button_theme =
             crate::theme::registry::active_theme(cx).map(|theme| theme.button.clone());
