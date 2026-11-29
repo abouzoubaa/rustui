@@ -19,7 +19,7 @@ struct LiveOrder {
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 pub(crate) struct OrderState {
-    live: Option<Arc<Mutex<LiveOrder>>>,
+    live: std::cell::OnceCell<Arc<Mutex<LiveOrder>>>,
     window: Cell<Option<gpui::WindowId>>,
     surface: u64,
 }
@@ -28,18 +28,25 @@ impl Default for OrderState {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
             surface: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            live: gpui::fast_immediate_enabled().then(|| {
-                Arc::new(Mutex::new(LiveOrder {
-                    next: 0,
-                    tickets: HashMap::new(),
-                    wake: None,
-                }))
-            }),
+            live: Default::default(),
             window: Cell::new(None),
         }
     }
 }
 impl OrderState {
+    // Window and composition surfaces register a waker or enter a window frame
+    // before submitting. A standalone renderer has no window presentation order.
+    fn register(&self) -> Option<&Arc<Mutex<LiveOrder>>> {
+        gpui::fast_immediate_enabled().then(|| {
+            self.live.get_or_init(|| {
+                Arc::new(Mutex::new(LiveOrder {
+                    next: 0,
+                    tickets: HashMap::new(),
+                    wake: None,
+                }))
+            })
+        })
+    }
     pub(crate) fn drained(&self, window: gpui::WindowId) -> bool {
         gpui::fast_order_drained(window, self.surface)
     }
@@ -47,23 +54,24 @@ impl OrderState {
         self.surface
     }
     pub(crate) fn set_waker(&self, wake: Box<dyn Fn() + Send + Sync>) {
-        if let Some(s) = &self.live {
+        if let Some(s) = self.register() {
             s.lock().unwrap().wake = Some(Arc::from(wake));
         }
     }
     pub(crate) fn ready(&self, window: gpui::WindowId, source: u8) -> bool {
+        let _ = self.register();
         self.window.set(Some(window));
         gpui::fast_order_ready(window, self.surface, source)
     }
     pub(crate) fn current_ready(&self, source: u8) -> bool {
-        gpui::fast_order_frame().map_or(self.live.is_none(), |(w, _)| self.ready(w, source))
+        gpui::fast_order_frame().map_or(self.live.get().is_none(), |(w, _)| self.ready(w, source))
     }
     pub(crate) fn track(
         &self,
         d: &ProtocolObject<dyn objc2_quartz_core::CAMetalDrawable>,
         source: u8,
     ) -> bool {
-        let Some(live) = &self.live else {
+        let Some(live) = self.live.get() else {
             return true;
         };
         let key = d as *const _ as *const () as usize;
@@ -101,7 +109,7 @@ impl OrderState {
         true
     }
     pub(crate) fn unused(&self, d: &ProtocolObject<dyn objc2_quartz_core::CAMetalDrawable>) {
-        if let Some(live) = &self.live {
+        if let Some(live) = self.live.get() {
             let key = d as *const _ as *const () as usize;
             let mut s = live.lock().unwrap();
             if let Some(id) = s
@@ -123,7 +131,7 @@ impl OrderState {
             return None;
         }
         let key = d as *const _ as *const () as usize;
-        let id = self.live.as_ref().and_then(|live| {
+        let id = self.live.get().and_then(|live| {
             live.lock()
                 .unwrap()
                 .tickets
@@ -131,11 +139,11 @@ impl OrderState {
                 .filter_map(|(id, (k, _))| (*k == key).then_some(*id))
                 .max()
         });
-        if self.live.is_some() && id.is_none() {
+        if self.live.get().is_some() && id.is_none() {
             return None;
         }
         Some(OrderHold {
-            live: self.live.clone(),
+            live: self.live.get().cloned(),
             id: id.unwrap_or(0),
             submitted: false,
         })
