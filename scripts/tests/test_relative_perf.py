@@ -110,6 +110,24 @@ class RelativePerf(unittest.TestCase):
         with self.assertRaises(ValueError):
             account(a,b,42,15,60,harness_pids=[88])
 
+    def test_codex_descendants_and_benchmark_processes_count_only_once(self):
+        a,b=sample(),sample(True)
+        for snap,factor in ((a,0),(b,1)):
+            rows=snap["ps"][2]
+            for pid,parent,path,cpu in [
+                    (80,1,"/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",3),
+                    (81,80,"/bin/zsh",3), (82,81,"/opt/agent",3),
+                    (83,1,"/Applications/Codex.app/Contents/MacOS/Codex",3),
+                    (84,82,"/runner",3), (42,84,"/app",15),
+                    (85,42,"/sampler",3), (57,1,"/bin/zsh",6)]:
+                rows[pid]=((parent,"start",path),10+factor*cpu)
+        r=account(a,b,42,15,60,harness_pids=[84,85])
+        self.assertEqual(r["codex_pids"],[80,81,82,83])
+        self.assertEqual(r["codex_one_core_percent"],20)
+        self.assertEqual(r["one_core_percent"],10)
+        self.assertEqual(r["top5"],[(10,57,"/bin/zsh")])
+        self.assertEqual((r["window_server_one_core_percent"],r["kernel_task_one_core_percent"]),(10,5))
+
     def test_arm_config_fingerprints(self):
         with patch.dict(os.environ, {"RUSTUI_G5_PROFILE":"0","GPUI_FAST_AMBIENT":"1"}):
             env=arm_environment(False,None,False)

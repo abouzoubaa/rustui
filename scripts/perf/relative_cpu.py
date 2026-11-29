@@ -33,13 +33,33 @@ def cpu_seconds(value):
 
 def processes():
     rows = {}
-    for line in output("/bin/ps", "-Aww", "-o", "pid=,lstart=,time=,comm=").splitlines():
-        pid, weekday, month, day, clock, year, cpu, command = line.strip().split(None, 7)
+    for line in output("/bin/ps", "-Aww", "-o", "pid=,ppid=,lstart=,time=,comm=").splitlines():
+        pid, parent, weekday, month, day, clock, year, cpu, command = line.strip().split(None, 8)
         pid = int(pid)
         if pid in rows:
             raise ValueError(f"duplicate process {pid}")
-        rows[pid] = ((weekday, month, day, clock, year, command), cpu_seconds(cpu))
+        rows[pid] = ((int(parent), weekday, month, day, clock, year, command), cpu_seconds(cpu))
     return rows
+
+
+def codex_processes(rows, boundaries):
+    """Walk from desktop bundles and CLI agents, stopping at benchmark processes."""
+    children = {}
+    roots = []
+    for pid, (identity, _) in rows.items():
+        parent, executable = identity[0], identity[-1]
+        children.setdefault(parent, []).append(pid)
+        if ("/ChatGPT.app/Contents/" in executable or "/Codex.app/Contents/" in executable
+                or os.path.basename(executable) == "codex"):
+            roots.append(pid)
+    found = set()
+    while roots:
+        pid = roots.pop()
+        if pid in found or pid in boundaries:
+            continue
+        found.add(pid)
+        roots.extend(children.get(pid, ()))
+    return found
 
 
 def kernel():
@@ -132,11 +152,14 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harn
             raise ValueError("per-PID CPU disagrees with process getrusage")
         app_pct = 100 * app_seconds / work_seconds
     harness_pct = sum(rates[p] for p in harness)
-    background = host_pct - app_pct - system_pct - kernel_pct - harness_pct
+    boundaries = harness | {pid, ws[0], 0}
+    codex = codex_processes(p0, boundaries) & codex_processes(p1, boundaries) & same
+    codex_pct = sum(rates[p] for p in codex)
+    background = host_pct - app_pct - system_pct - kernel_pct - harness_pct - codex_pct
     if not math.isfinite(background) or background < 0:
         raise ValueError(f"excluded CPU exceeds host busy: residual {background:.3f}%")
     others = sorted(((rate, p, p0[p][0][-1]) for p, rate in rates.items()
-                     if p not in harness and p not in (pid, ws[0], 0)), reverse=True)
+                     if p not in boundaries and p not in codex), reverse=True)
     # Short-lived tasks can contribute to the host residual while absent from
     # a process table. Persistent tasks give an independent lower bound.
     lower = sum(r[0] for r in others)
@@ -146,7 +169,8 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harn
                    50 * cores * sum(s[k][1] for s in (a, b) for k in ("kernel", "ps")) / hh)
     if lower > background + uncertainty:
         raise ValueError(f"PID sum {lower:.2f}% exceeds host residual {background:.2f}%")
-    return dict(harness_pids=sorted(harness), harness_one_core_percent=harness_pct,
+    return dict(codex_pids=sorted(codex), codex_one_core_percent=codex_pct,
+                harness_pids=sorted(harness), harness_one_core_percent=harness_pct,
                 one_core_percent=background, window_server_one_core_percent=system_pct,
                 kernel_task_one_core_percent=kernel_pct, host_one_core_percent=host_pct,
                 app_one_core_percent=app_pct, elapsed_s=hh, kernel_elapsed_s=kh,

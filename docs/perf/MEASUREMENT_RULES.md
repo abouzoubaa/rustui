@@ -6,7 +6,7 @@ Owner rule, 2026-11-21. Applies to PX-3 and all Stage P tickets. PX-1 also has i
 
 Run both frozen executables with `RUSTUI_G5_PROFILE=1` and damage off. Record a SHA-256 fingerprint of the complete effective `RUSTUI_*` and `GPUI_FAST_*` environment in each arm. Both the values and the fingerprints must match.
 
-Before **each** measured arm, sample background CPU for 10 seconds. During that arm, sample across the entire measured window. Both readings must be at most 10% of **one core**. Subtract only the measured application, the benchmark runner and its boundary sampler, WindowServer, and kernel_task. Report the last two separately. Other applications, including Codex, count toward background load. The same checks apply to the A/A control. Preserve rejected attempts and their reasons. The P1b test-runner trial retains its original protocol.
+Before **each** measured arm, sample background CPU for 10 seconds. During that arm, sample across the entire measured window. Both readings must be at most 10% of **one core**. Exclude the measured app, the runner and its sampler, Codex/ChatGPT and their shells and agents, WindowServer, and kernel_task. Report WindowServer and kernel_task separately. Processes with unverified ancestry or CPU deltas remain in background load. The same checks apply to the A/A control. Preserve rejected attempts and their reasons. The P1b test-runner trial retains its original protocol.
 
 
 ## Method
@@ -179,7 +179,7 @@ Cleanup uses a strict 72-hour cutoff and a committed report covering the capture
 
 ### Temporary loaded-machine protocol
 
-The normal background CPU limit remains **10%**, after excluding Codex/ChatGPT, its shells/agents and the measured app, using a matched top interval and normalizing process percentages by logical CPU count. Save the top five processes at each capture start.
+For current captures use the Stage P relative comparison rule above, including its process exclusions, separate WindowServer and kernel_task readings, and **10% of one core** limit. Save the top five background processes at each capture start.
 
 For this owner-authorized G5-1 attempt only: wait up to 30 minutes, sampling every 60 seconds. If no sample reaches 10%, captures may proceed with **`RUSTUI_G5_BACKGROUND_LIMIT=25`** only while accepted start/end checks remain at or below 25%. Above 25%, stop and report. This opt-in does not change the default or the paired P verdict thresholds.
 

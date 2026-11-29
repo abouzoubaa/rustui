@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Exclude Codex and its process tree from Stage P background CPU measurements.
+
 - Compare frozen release builds with sustained F0 workloads and validated CPU samples.
 
 - Document the native library test-runner comparison.
