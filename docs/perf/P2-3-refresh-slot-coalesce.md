@@ -6,6 +6,22 @@ The candidate is `GPUI_FAST_REFRESH_SLOT_COALESCE=1`. A uses shipping coalescing
 
 **Decision: keep the candidate opt-in.** The screen oracle passed. None of the four workloads supplied a qualified A/B pair in the ticket timebox. The synchronized, regular-input functional run showed one-refresh motion on 663/663 drag intervals and 679/680 scroll intervals over six seconds. Five adjacent pairs are still needed to establish sustained cadence, latency and CPU.
 
+## Idle recheck — 29 November, 21:41–21:46 UTC
+
+The five consecutive 60-second windows had a median background load of **26.76% of one core**. All five exceeded the 10% ceiling. Lab and the screen observer were closed; the sampler verified their absence at both ends of every window. macOS reported no thermal or performance warning at any boundary. WindowServer and kernel_task are shown separately and excluded from background.
+
+| Minute | Start UTC | Background % | WindowServer % | kernel_task % | Top ten background processes (% of one core) |
+|---:|---|---:|---:|---:|---|
+| 1 | 21:41:39 | 134.97 | 21.30 | 9.92 | siriactionsd 96.55, WidgetRenderer_Activities 3.43, cloudd 2.98, airportd 2.45, launchd 1.10, com.apple.DriverKit-AppleBCMWLAN 1.00, mdbulkimport 0.90, linkd 0.77, WiFiAgent 0.72, axassetsd 0.68 |
+| 2 | 21:42:40 | 77.98 | 22.05 | 9.92 | siriactionsd 53.87, bird 3.73, WidgetRenderer_Activities 3.56, fileproviderd 2.53, airportd 2.43, cloudd 1.42, WiFiAgent 0.78, launchd 0.75, com.apple.DriverKit-AppleBCMWLAN 0.72, AXVisualSupportAgent 0.55 |
+| 3 | 21:43:41 | 20.62 | 20.83 | 11.58 | WidgetRenderer_Activities 3.70, airportd 2.70, cloudd 1.35, com.apple.DriverKit-AppleBCMWLAN 1.35, launchd 1.27, wifianalyticsd 0.97, WiFiAgent 0.88, AXVisualSupportAgent 0.70, corebrightnessd 0.58, ControlCenter 0.58 |
+| 4 | 21:44:42 | 26.76 | 20.45 | 9.92 | WidgetRenderer_Activities 3.51, bird 3.06, airportd 2.83, cloudd 2.66, fileproviderd 1.75, launchd 1.35, com.apple.DriverKit-AppleBCMWLAN 1.07, WiFiAgent 0.85, AXVisualSupportAgent 0.72, wifianalyticsd 0.70 |
+| 5 | 21:45:43 | 17.05 | 20.55 | 9.92 | WidgetRenderer_Activities 3.61, launchd 1.40, cloudd 1.30, wifianalyticsd 1.10, com.apple.DriverKit-AppleBCMWLAN 1.00, AXVisualSupportAgent 0.73, airportd 0.63, ControlCenter 0.57, corebrightnessd 0.50, clocksyncd 0.47 |
+
+Across the five minutes, the largest time-weighted mean CPU shares among processes observed in every sample were `siriactionsd` 30.09%, `WidgetRenderer_Activities` 3.56%, `airportd` 2.21%, `cloudd` 1.94%, `bird` 1.37%, `launchd` 1.17%, `com.apple.DriverKit-AppleBCMWLAN` 1.03%, `fileproviderd` 1.00%, `WiFiAgent` 0.66%, `AXVisualSupportAgent` 0.64%. `siriactionsd` accounted for 96.55% and 53.87% of one core in the first two minutes. The last three background readings also exceeded the ceiling.
+
+**Adoption gate: INCONCLUSIVE.** The idle stop rule prevented the identical-binary A/A control and all ten A/B pairs. Drag and scroll each have 0/5 qualified pairs. The earlier zero-failure screen oracle covers the same frozen build. Sustained cadence, comparative latency and CPU remain unverified. The switch stays opt-in.
+
 ## Scheduling
 
 The previous scheduler delays a second submission until one period after the previous build or submission. A build just before a refresh can therefore exclude a fresh input just after it. B takes a display edge as its phase origin and computes the first slot boundary strictly after that surface's previous admission. A single existing timer wakes the window at the earliest pending surface boundary and builds from the latest input state. Each surface keeps its own build, submission and pending-version state. A stale or superseded submission cannot cancel a newer pending version. The renderer still checks drawable capacity and presentation order.
