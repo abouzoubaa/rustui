@@ -70,7 +70,7 @@ def lab_locations(profile, pid, binary):
     return image["codeId"], output
 
 
-def tables(profile, symbols, low, high, app_pid, work_cpu=None, owned_lines=None, exact=None):
+def tables(profile, symbols, low, high, app_pid, work_cpu=None, owned_lines=None, exact=None, visit_self=None, intervals=None):
     names = symbols["string_table"]
     libraries = {(lib["debug_name"], lib.get("code_id", "").upper()):
                  (lib["symbol_table"], dict(lib["known_addresses"])) for lib in symbols["data"]}
@@ -102,7 +102,7 @@ def tables(profile, symbols, low, high, app_pid, work_cpu=None, owned_lines=None
                     if exact and lib["codeId"] == exact[0]:
                         for func_name, file, line in exact[1].get(address, []):
                             chain.append((func_name,file or location))
-                            if file and line and file.endswith(("/g0.rs", "/data/list.rs", "/component_host.rs", "/code_editor.rs")):
+                            if file and line and file.endswith(("/g0.rs", "/data/list.rs", "/component_host.rs", "/code_editor.rs", "/draw_first_background.rs", "/draw_first_folds.rs")):
                                 sites.append((file,line))
                         if chain and name != chain[-1][0] and not name.startswith("0x"):
                             # Keep the linkage symbol for phase identification. Rankings
@@ -121,6 +121,17 @@ def tables(profile, symbols, low, high, app_pid, work_cpu=None, owned_lines=None
             overlap = min(high, right) - max(low, left)
             if overlap <= 0 or right <= left:
                 continue
+            if intervals is not None:
+                # Sorted non-overlapping intervals on the profile's epoch-ms clock.
+                idx = bisect_left(intervals, (left,)) - 1
+                overlap = 0.0
+                for j in range(max(0, idx), len(intervals)):
+                    begin, end = intervals[j]
+                    if begin >= right:
+                        break
+                    overlap += max(0, min(high, right, end) - max(low, left, begin))
+                if not overlap:
+                    continue
             key = samples["stack"][i]
             weight = (samples["threadCPUDelta"][i] or 0) / 1000 * overlap / (right-left)
             if weight <= 0:
@@ -132,13 +143,14 @@ def tables(profile, symbols, low, high, app_pid, work_cpu=None, owned_lines=None
             while cursor is not None:
                 frame = stacks["frame"][cursor]
                 path.extend(symbol(frame))
-                if owned_lines is not None:
+                if owned_lines is not None or visit_self is not None:
                     sites.update(sites_by_frame[frame])
                 cursor = stacks["prefix"][cursor]
             if not path:
                 path.append(("unattributed", None))
-            for site in sites:
-                owned_lines[site] += weight
+            if owned_lines is not None:
+                for site in sites:
+                    owned_lines[site] += weight
             if work_cpu is not None:
                 # Charge each stack once per condition, including inlined copies.
                 labels = [f for f, _ in path]
@@ -154,6 +166,16 @@ def tables(profile, symbols, low, high, app_pid, work_cpu=None, owned_lines=None
                     work_cpu["lab_body_stack"] += weight
                 if any("draw_first_folds" in f for f in labels):
                     work_cpu["draw_first_folds"] += weight
+            if visit_self is not None:
+                library = None
+                if key is not None:
+                    frame = stacks["frame"][key]
+                    resource = funcs["resource"][frames["func"][frame]]
+                    if resource is not None and resource >= 0:
+                        index = thread["resourceTable"]["lib"][resource]
+                        if index is not None and index >= 0:
+                            library = profile["libs"][index]["path"]
+                visit_self(thread, path, library, weight, sites)
             phases[phase(path)] += weight
             flat[path[0]] += weight
             for node in dict.fromkeys(path):

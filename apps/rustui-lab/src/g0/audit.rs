@@ -1,46 +1,17 @@
 //! Passive observations at existing playback wakes. This module is absent from shipping builds.
 use std::{cell::Cell, mem::size_of_val, sync::OnceLock, time::Duration};
 
-use rustui::gpui::{self, App, Entity, Focusable as _, Scene, Window};
-use rustui::gpui_component::input::InputState;
-
-thread_local! {
-    static IDLE_FIELD: std::cell::RefCell<Option<Entity<InputState>>> = const { std::cell::RefCell::new(None) };
-}
-
-pub(super) fn watch_idle_field(app: &App) {
-    app.observe_new::<InputState>(|_, _, cx| {
-        IDLE_FIELD.with(|slot| slot.replace(Some(cx.entity())));
-    })
-    .detach();
-}
-
-pub(super) fn focus_idle_field(window: &mut Window, app: &mut App) -> bool {
-    IDLE_FIELD.with_borrow(|field| {
-        field.as_ref().is_some_and(|field| {
-            let focus = field.read(app).focus_handle(app);
-            window.focus(&focus, app);
-            focus.is_focused(window)
-        })
-    })
-}
+use rustui::gpui::{self, App, Scene, Window};
 
 pub(super) fn idle_caret(window: &Window, app: &App) -> Option<bool> {
-    IDLE_FIELD.with_borrow(|field| {
-        let field = field.as_ref()?.read(app);
-        if !field.focus_handle(app).is_focused(window) {
-            return None;
-        }
-        let (bounds, _) = field.cursor_layout()?;
-        let bounds = bounds.scale(window.scale_factor());
-        Some(window.painted_scene().quads.iter().any(|q| {
-            let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() <= 1.0;
-            near(q.bounds.origin.x, bounds.origin.x)
-                && near(q.bounds.origin.y, bounds.origin.y)
-                && near(q.bounds.size.width, bounds.size.width)
-                && near(q.bounds.size.height, bounds.size.height)
-        }))
-    })
+    let bounds = super::idle_fixture::bounds(window, app)?.scale(window.scale_factor());
+    Some(window.painted_scene().quads.iter().any(|q| {
+        let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() <= 1.0;
+        near(q.bounds.origin.x, bounds.origin.x)
+            && near(q.bounds.origin.y, bounds.origin.y)
+            && near(q.bounds.size.width, bounds.size.width)
+            && near(q.bounds.size.height, bounds.size.height)
+    }))
 }
 
 pub(super) fn enabled() -> bool {
