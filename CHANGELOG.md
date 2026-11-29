@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compare frozen release builds with sustained F0 workloads and validated CPU samples.
+
 - Document the native library test-runner comparison.
 
 - Move owned values into component callbacks where their last use previously cloned them.

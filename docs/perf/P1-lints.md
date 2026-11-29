@@ -1,5 +1,7 @@
 # P1 — native workspace lints
 
+**Measurement correction.** P1 is integrated. The original F0 load sampler can report impossible service CPU and false zero background. The historical pairs below establish no CPU speedup. See the [replacement method and rerun](P-relative-harness.md).
+
 Base: `p-integration` at `263dc318eb9efa482e3ced1ef2928bacfa869ada`. The seven owned workspace packages inherit one explicit Clippy policy. GPUI/Kit sources and their patch stacks are unchanged.
 
 ## Baseline and result
