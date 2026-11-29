@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Standalone declarative GUI framework built on GPUI"
 
 [features]
+p2-counters = ["gpui/test-support"]
 test-support = ["gpui/test-support"]
 
 [dependencies]

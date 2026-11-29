@@ -102,6 +102,8 @@ impl Scene {
             return;
         }
 
+        #[cfg(feature = "test-support")]
+        crate::p2_work::inserted();
         let order = self
             .layer_stack
             .last()
@@ -154,12 +156,13 @@ impl Scene {
             .enumerate()
         {
             match operation {
-                PaintOperation::Primitive(primitive) => crate::fast::damage::replay::replay(
-                    self,
-                    primitive.clone(),
-                    prev_scene,
-                    range.start + index,
-                ),
+                PaintOperation::Primitive(primitive) => {
+                    #[cfg(feature = "test-support")]
+                    let inserted = crate::p2_work::snapshot().inserted;
+                    crate::fast::damage::replay::replay(self, primitive.clone(), prev_scene, range.start + index);
+                    #[cfg(feature = "test-support")]
+                    crate::p2_work::after_replay(inserted);
+                }
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
                 PaintOperation::FastRoundedClip(fast_clip) => {

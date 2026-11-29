@@ -18,6 +18,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+#[cfg(feature = "p2-counters")]
+mod audit;
 mod cpu;
 
 const WIDTH: f32 = 1200.0;
@@ -112,6 +114,8 @@ struct Benchmark {
 }
 impl View for Benchmark {
     fn body(&self) -> impl View {
+        #[cfg(feature = "p2-counters")]
+        audit::root_body();
         let content = match self.scene {
             Scene::Idle => AnyView::new(TextField("G0 blinking caret", self.caret_binding())),
             Scene::Typing if self.single_line => AnyView::new(TextField("", self.source_binding())),
@@ -167,12 +171,19 @@ struct NativeSurface {
 }
 impl NativeSurface {
     fn new(scene: Scene) -> Self {
+        let initial_lines = INITIAL_LOG_LINES;
+        #[cfg(feature = "p2-counters")]
+        let initial_lines = if audit::enabled() && scene == Scene::Scroll {
+            5_000
+        } else {
+            initial_lines
+        };
         Self {
             scene,
             scroll_appearance: None,
             scroll_revision: 0,
             lines: if matches!(scene, Scene::Log | Scene::Scroll) {
-                (0..INITIAL_LOG_LINES)
+                (0..initial_lines)
                     .map(|i| format!("{i:06}  G0 log record").into())
                     .collect()
             } else {
@@ -228,6 +239,8 @@ impl gpui::Render for NativeSurface {
                     self.scroll_revision += 1;
                 }
             }
+            #[cfg(feature = "p2-counters")]
+            audit::list_render(self.lines.len());
             let lines = self.lines.clone();
             return gpui::div()
                 .size_full()
@@ -235,6 +248,8 @@ impl gpui::Render for NativeSurface {
                 .text_color(foreground)
                 .child(
                     gpui::uniform_list("g0-log-lines", lines.len(), move |range, _, _| {
+                        #[cfg(feature = "p2-counters")]
+                        audit::list_rows(range.len());
                         range
                             .map(|i| gpui::div().id(i).h(gpui::px(24.0)).child(lines[i].clone()))
                             .collect::<Vec<_>>()
@@ -499,13 +514,21 @@ fn playback(
         if matches!(scene, Scene::Idle | Scene::Typing) {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
-                let focused = handle.update(cx, |_, window, app| { window.focus_next(app); window.focused(app).is_some() }).unwrap_or(false);
+                let focused = handle.update(cx, |_, window, app| {
+                    #[cfg(feature = "p2-counters")]
+                    if scene == Scene::Idle && audit::enabled() { return audit::focus_idle_field(window, app); }
+                    window.focus_next(app); window.focused(app).is_some() }).unwrap_or(false);
                 if focused { break; }
                 if Instant::now() >= deadline { eprintln!("G0 failed to focus the input"); cx.update(|app| app.quit()); return; }
                 cx.background_executor().timer(Duration::from_millis(20)).await;
             }
             cx.background_executor().timer(Duration::from_millis(100)).await;
             let _ = handle.update(cx, |_, window, app| {
+                #[cfg(feature = "p2-counters")]
+                if scene == Scene::Idle && audit::enabled() && native_input::enabled() {
+                    assert!(native_input::post(0, 1, 0., 0.), "idle field native warmup");
+                    return;
+                }
                 warm_input(scene, single_line, matched_document, window, app);
             });
         }
@@ -561,6 +584,8 @@ fn playback(
         #[cfg(target_os = "macos")]
         let background_start = cpu::Background::start().expect("G-R2 host CPU start");
         eprintln!("RUSTUI_G0_LOG {{\"event\":\"start\",\"scene\":\"{}\",\"duration_s\":{},\"epoch_ms\":{:.6},\"mach\":{},\"input_hz\":{},\"scale\":{},\"width\":{},\"height\":{}}}", scene.name(), duration.as_secs(), epoch_ms(), gpui::fast_latency_tick(), scene.hz(), scale, width, height);
+        #[cfg(feature = "p2-counters")]
+        let mut audit = audit::enabled().then(|| handle.update(cx, |_, window, _| audit::Capture::start(window, duration)).unwrap());
         let cpu_start = match cpu::Snapshot::take() {
             Ok(snapshot) => snapshot,
             Err(error) => { eprintln!("G0 getrusage start failed: {error}"); cx.update(|app| app.quit()); return; }
@@ -570,6 +595,8 @@ fn playback(
         let manual = scene == Scene::Typing && native_input::physical();
         if manual { native_input::physical_count(1); }
         let mut ticks = 0;
+        #[cfg(feature = "p2-counters")]
+        let mut idle_visibility = (None, 0_u32, 0_u32, 0_u32);
         let mut handled = true;
         let mut min_len = initial_len;
         let mut max_len = initial_len;
@@ -595,8 +622,27 @@ fn playback(
             }
             let length = owner.read_with(cx, |host, _| host.component().source.len());
             min_len = min_len.min(length); max_len = max_len.max(length);
+            #[cfg(feature = "p2-counters")]
+            if let Some(capture) = &mut audit {
+                handle.update(cx, |_, window, app| {
+                    capture.observe(window, ticks);
+                    if scene == Scene::Idle {
+                        match audit::idle_caret(window, app) {
+                            Some(visible) => {
+                                idle_visibility.1 += u32::from(idle_visibility.0.is_some_and(|last| last != visible));
+                                idle_visibility.0 = Some(visible);
+                                idle_visibility.2 += 1;
+                            }
+                            None => idle_visibility.3 += 1,
+                        }
+                    }
+                }).unwrap();
+            }
             if elapsed >= duration { break; }
-            cx.background_executor().timer(if scene == Scene::Idle { duration } else { Duration::from_nanos(1_000_000_000 / u64::from(scene.hz())) }).await;
+            let idle_delay = duration;
+            #[cfg(feature = "p2-counters")]
+            let idle_delay = if audit.is_some() { Duration::from_millis(125) } else { idle_delay };
+            cx.background_executor().timer(if scene == Scene::Idle { idle_delay } else { Duration::from_nanos(1_000_000_000 / u64::from(scene.hz())) }).await;
         }
         if manual { ticks = native_input::physical_count(0) as usize; }
         native_input::cpu_boundary(1);
@@ -607,11 +653,17 @@ fn playback(
         let measured_seconds = start.elapsed().as_secs_f64();
         let end_epoch = epoch_ms();
         let end_mach = gpui::fast_latency_tick();
+        #[cfg(feature = "p2-counters")]
+        if audit.is_some() && scene == Scene::Idle {
+            eprintln!("P2_CARET {{\"transitions\":{},\"samples\":{},\"unfocused_or_missing\":{}}}", idle_visibility.1, idle_visibility.2, idle_visibility.3);
+        }
         let (cpu_user_s, cpu_sys_s) = cpu_start.elapsed(cpu_end);
         #[cfg(target_os = "macos")]
         if let Some(sample) = background_start {
             sample.finish(cpu_user_s + cpu_sys_s).expect("G-R2 host CPU end");
         }
+        #[cfg(feature = "p2-counters")]
+        if let Some(capture) = audit { capture.flush(); }
         if scene == Scene::Drag && native_input::enabled() {
             let p = drag_position(ticks);
             assert!(native_input::post(4, 0, f32::from(p.x) as f64, f32::from(p.y) as f64));
@@ -690,6 +742,10 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
                 );
             }
             let single_line = std::env::var("RUSTUI_G5_L7_SINGLE_LINE").as_deref() == Ok("1");
+            #[cfg(feature = "p2-counters")]
+            if scene == Scene::Idle && audit::enabled() {
+                audit::watch_idle_field(app);
+            }
             let (owner, native) = mount(scene, single_line, document.clone(), app);
             *slot.borrow_mut() = Some(owner.clone());
             playback(
