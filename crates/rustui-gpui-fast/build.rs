@@ -9,6 +9,12 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo::rustc-check-cfg=cfg(gles)");
 
+    println!("cargo::rustc-check-cfg=cfg(rustui_p2_motion_diagnostics)");
+    println!("cargo::rerun-if-env-changed=RUSTUI_P2_BUILD_MOTION_CONTROL");
+    if std::env::var("RUSTUI_P2_BUILD_MOTION_CONTROL").as_deref() == Ok("1") {
+        println!("cargo::rustc-cfg=rustui_p2_motion_diagnostics");
+    }
+
     // Leak detection does bookkeeping on every entity handle, so `test-support`
     // does not enable it: that feature must stay cheap enough to compile into
     // every build. CI sets `GPUI_LEAK_DETECTION`; the `leak-detection` feature

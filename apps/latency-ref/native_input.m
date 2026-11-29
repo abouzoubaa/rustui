@@ -32,6 +32,10 @@ uint64_t g5_native_claim_key(void) {
  NativeInfo info;
  return g5_native_take(0,&info) ? info.version : 0;
 }
+#ifdef P2_MOTION_DRIVER
+int g5_native_post(unsigned kind,uint64_t version,double x,double y);
+#include "p2_motion_driver.h"
+#endif
 static void native_send(id self,SEL selector,NSEvent *event){
  const BOOL wheel=event.type==NSEventTypeScrollWheel;
  CGEventRef cg=(event.type==NSEventTypeKeyDown||event.type==NSEventTypeMouseMoved||wheel)?event.CGEvent:NULL;
@@ -53,9 +57,19 @@ static void native_send(id self,SEL selector,NSEvent *event){
        && (event.keyCode==7 || event.keyCode==51)) {
   data=magic|++physicalCount;
  }
+#ifdef P2_MOTION_DRIVER
+ if ((data&0xffff000000000000ULL)!=magic && pointer) {
+  unsigned version=p2DragVersion(event);
+  if (version) data=magic|version;
+ }
+#endif
  BOOL measured=(data&0xffff000000000000ULL)==magic && (event.type==NSEventTypeKeyDown || pointer || wheel);
  NativeInfo previous=current;BOOL previous_consumed=consumed;
  if(measured){current=(NativeInfo){data&0xffffffffULL,event.timestamp,mach_absolute_time(),event.type==NSEventTypeKeyDown?0:(wheel?5:1),event.windowNumber,cg?CGEventGetTimestamp(cg):0};consumed=NO;}
+#ifdef P2_MOTION_DRIVER
+ p2arrival(event,measured?current.version:0);
+ if(measured) p2handled((unsigned)current.version,current.handler,event);
+#endif
  BOOL timing_key = measured && current.kind == 0 && cpu_probe_enabled;
  uint64_t cpu_at_entry = timing_key ? cpu_handler_begin(current.version) : 0;
  ((void(*)(id,SEL,NSEvent *))original)(self,selector,event);
@@ -67,6 +81,25 @@ static void native_send(id self,SEL selector,NSEvent *event){
 int g5_native_post(unsigned kind,uint64_t version,double x,double y){
  if(!enabled())return 0;
  NSWindow *window=NSApp.keyWindow ?: NSApp.mainWindow; if(!window)return 0;
+#ifdef P2_MOTION_DRIVER
+ if (kind==11 || kind==12) return p2control(kind,window);
+#endif
+ if (kind == 10) {
+  unichar code = (unichar)x;
+  unsigned short key = code == NSLeftArrowFunctionKey ? 123 : code == NSRightArrowFunctionKey ? 124 :
+                       code == 127 ? 51 : code == 10 ? 36 : code == 32 ? 49 : 0;
+  if (code == 10) code = 13;
+  NSString *characters = [NSString stringWithCharacters:&code length:1];
+  for (NSNumber *type in @[@(NSEventTypeKeyDown), @(NSEventTypeKeyUp)]) {
+   NSEvent *e = [NSEvent keyEventWithType:type.unsignedIntegerValue location:NSZeroPoint
+                    modifierFlags:0 timestamp:CACurrentMediaTime() windowNumber:window.windowNumber
+                    context:nil characters:characters charactersIgnoringModifiers:characters
+                    isARepeat:NO keyCode:key];
+   if (!e) return 0;
+   [NSApp postEvent:e atStart:NO];
+  }
+  return 1;
+ }
  if(kind==0){
   if(keysSocket>=0) {
    char request[64];
