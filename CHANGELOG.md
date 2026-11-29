@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Document the native library test-runner comparison.
+
 - Move owned values into component callbacks where their last use previously cloned them.
 
 - Let opt-in Metal scroll lists declare stable rows and measure the GPU cost of shifting and presenting them.
