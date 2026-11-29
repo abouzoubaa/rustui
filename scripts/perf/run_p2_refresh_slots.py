@@ -9,12 +9,14 @@ import struct
 import subprocess
 import time
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 from p23_metal import metal_motion
 from relative_cpu import account, snapshot
 from run_p2_motion import distribution, summarize
-from run_relative import LoadError, arm_load, load_rule, preflight, thermal, verdict
+from run_relative import (BALANCE, CEILING, LoadError, arm_load, load_rule,
+                          neutral_control, preflight, thermal, verdict)
 
 
 def write(path, data):
@@ -24,11 +26,15 @@ def write(path, data):
 
 
 def sleep_to(tick, scale):
-    time.sleep(max(0, (tick - mach()) * scale))
+    read_ticks = mach_clock()
+    time.sleep(max(0, (tick - read_ticks()) * scale))
 
 
-mach = ctypes.CDLL("/usr/lib/libSystem.B.dylib").mach_absolute_time
-mach.restype = ctypes.c_uint64
+@cache
+def mach_clock():
+    clock = ctypes.CDLL("/usr/lib/libSystem.B.dylib").mach_absolute_time
+    clock.restype = ctypes.c_uint64
+    return clock
 
 
 def screen_input(folder, header):
@@ -155,7 +161,9 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
     if not counts["draw"] or not counts["attempt"]:
         raise ValueError("missing timed draws/present attempts")
     if scene != "idle":
-        result["metal"] = metal_motion(events, (folder / "inputs.bin").read_bytes(), scene)
+        ledger = (folder / "inputs.bin").read_bytes()
+        result["input_posts"] = struct.unpack_from("<12Q", ledger)[6]
+        result["metal"] = metal_motion(events, ledger, scene)
     marks = [line.split() for line in lines if line.startswith("P23_CPU ")]
     if len(marks) != 1:
         raise ValueError("missing process CPU boundaries")
@@ -180,7 +188,7 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
     return result
 
 
-def quiet(deadline, record, path):
+def quiet(deadline, record, path, other=None):
     while time.monotonic() < deadline:
         try:
             sample = preflight()
@@ -189,12 +197,22 @@ def quiet(deadline, record, path):
             sample["thermal"] = thermal()
             write(path, record)
             arm_load(sample["one_core_percent"], "preflight")
-            return True
+            if other is not None:
+                load_rule(other, sample["one_core_percent"])
+            return sample
         except (ValueError, LoadError) as e:
             record.append({"rejection": str(e)})
             write(path, record)
             time.sleep(min(40, max(0, deadline-time.monotonic()-10)))
-    return False
+    return None
+
+
+def frozen_tools(tools):
+    build = {}
+    for name in ("lab", "pixels", "libG5Native.dylib"):
+        with (tools / name).open("rb") as f:
+            build[name] = hashlib.file_digest(f, "sha256").hexdigest()
+    return build
 
 
 def main():
@@ -206,10 +224,7 @@ def main():
     args = parser.parse_args()
     out, tools = args.out.resolve(), args.tools.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    build = {}
-    for name in ("lab", "pixels", "libG5Native.dylib"):
-        with (tools / name).open("rb") as f:
-            build[name] = hashlib.file_digest(f, "sha256").hexdigest()
+    build = frozen_tools(tools)
     manifest = out / "build.json"
     if manifest.exists() and json.loads(manifest.read_text()) != build:
         raise ValueError("frozen executables changed")
@@ -233,91 +248,105 @@ def main():
             raise ValueError(f"screen oracle failures in {', '.join(failed)}")
         return
     if args.stage == "pairs":
-        study = json.loads((out / "idle-decision.json").read_text())
-        if study["stop_B"]:
-            print("D: idle exceeds the ceiling in most samples; B stopped", flush=True)
-            return
+        try:
+            run_pairs(tools, out, args.stop_epoch)
+        finally:
+            if frozen_tools(tools) != build:
+                raise ValueError("frozen executables changed during measurement")
+        return
     for driver in ("regular", "posted"):
         for scene in ("drag", "scroll"):
             base = f"{scene}-{driver}"
-            if args.stage != "pairs":
-                arms = ("B", "legacy") if args.stage == "functional" and base == "drag-regular" else (
-                    ("B",) if args.stage == "functional" else ("C",))
-                for arm in arms:
-                    folder = out / f"{args.stage}-{base}-{arm}"
-                    if (folder / "result.json").exists():
-                        continue
-                    if args.stage == "reference":
-                        probe = {"thermal":thermal()}
-                        try:
-                            probe["load"] = preflight()
-                        except ValueError as error:
-                            probe["accounting_error"] = str(error)
-                        write(out / f"{folder.name}-preflight.json", probe)
-                    result = capture(tools, folder, scene, driver, "B" if arm == "legacy" else arm,
-                                     6 if args.stage == "functional" else 60, arm == "legacy")
-                    print(folder.name, "oracle failures", len(result["failures"]), flush=True)
-                continue
-
-    if args.stage != "pairs":
-        return
-    # Visit each workload before retrying later pair numbers. A noisy first
-    # workload should not consume the other three workloads' entire timebox.
-    for n in range(1, 6):
-        for driver in ("regular",):
-            for scene in ("drag", "scroll"):
-                if time.time() + 160 > args.stop_epoch:
-                    print("measurement timebox", flush=True)
-                    return
-                base = f"{scene}-{driver}"
-                pair = out / f"{base}-pair{n}"
-                pair.mkdir(exist_ok=True)
-                qualified = pair / "qualified.json"
-                if qualified.exists():
+            arms = ("B", "legacy") if args.stage == "functional" and base == "drag-regular" else (
+                ("B",) if args.stage == "functional" else ("C",))
+            for arm in arms:
+                folder = out / f"{args.stage}-{base}-{arm}"
+                if (folder / "result.json").exists():
                     continue
-                deadline = min(time.monotonic()+1200, time.monotonic()+args.stop_epoch-time.time()-150)
-                for retry in range(4):
-                    if time.monotonic() >= deadline:
-                        break
-                    attempt = pair / f"try{retry+1}"
-                    if attempt.exists():
-                        continue
-                    attempt.mkdir()
-                    arms = {}
-                    control = out / "aa-control.json"
-                    sequence = "AB" if n % 2 else "BA"
-                    if not control.exists():
-                        sequence = ("XY" if sequence == "BA" else "X") + sequence
-                    for arm in sequence:
-                        arm_deadline = min(deadline, time.monotonic()+25) if arms else deadline
-                        if not quiet(arm_deadline, [], attempt/f"preflight-{arm}.json"):
-                            break
-                        try:
-                            actual = "A" if arm in "XY" else arm
-                            r = capture(tools, attempt/arm, scene, driver, actual, 60, observer=False)
-                            if "accounting_error" in r:
-                                raise LoadError(r["accounting_error"])
-                            arm_load(r["load"]["one_core_percent"], arm)
-                            thermal()
-                            arms[arm] = r
-                            if arm in "AY" and "X" in arms and not control.exists():
-                                load_rule(*(arms[x]["load"]["one_core_percent"] for x in ("X", arm)))
-                                write(control, {"path":str(attempt.relative_to(out)),
-                                                "change_pct":100*(r["cpu_per_attempt"]/arms["X"]["cpu_per_attempt"]-1)})
-                        except LoadError as error:
-                            (attempt / "rejection.txt").write_text(str(error))
-                            break
-                    if "A" in arms and "B" in arms and control.exists():
-                        if arms["A"]["common_sha256"] != arms["B"]["common_sha256"]:
-                            raise ValueError("configuration drift across adjacent arms")
-                        load_rule(*(arms[a]["load"]["one_core_percent"] for a in "AB"))
-                        change = 100*(arms["B"]["cpu_per_attempt"]/arms["A"]["cpu_per_attempt"]-1)
-                        write(qualified, {"attempt":attempt.name, "cpu_change_pct":change})
-                        break
-                status = "qualified" if qualified.exists() else "unqualified"
-                changes = [json.loads(q.read_text())["cpu_change_pct"]
-                           for q in out.glob(f"{base}-pair*/qualified.json")]
-                print(base, "pair", n, status, len(changes), verdict(changes), flush=True)
+                if args.stage == "reference":
+                    probe = {"thermal":thermal()}
+                    try:
+                        probe["load"] = preflight()
+                    except ValueError as error:
+                        probe["accounting_error"] = str(error)
+                    write(out / f"{folder.name}-preflight.json", probe)
+                result = capture(tools, folder, scene, driver, "B" if arm == "legacy" else arm,
+                                 6 if args.stage == "functional" else 60, arm == "legacy")
+                print(folder.name, "oracle failures", len(result["failures"]), flush=True)
+
+
+def measure_slot(tools, folder, scene, number, control, stop_epoch):
+    folder.mkdir()
+    order = "AB" if number % 2 else "BA"
+    wait_left = 20 * 60
+    for retry in range(4):
+        attempt = folder / f"try{retry+1}"
+        attempt.mkdir()
+        pre, arms = {}, {}
+        try:
+            for label in order:
+                now = time.monotonic()
+                deadline = min(now + wait_left, now + stop_epoch - time.time() - 75)
+                sample = quiet(deadline, [], attempt / f"preflight-{label}.json", pre.get(order[0]))
+                wait_left -= time.monotonic() - now
+                if sample is None:
+                    raise LoadError("quiet wait or ticket timebox exhausted")
+                pre[label] = sample["one_core_percent"]
+                arm = "A" if control else label
+                result = capture(tools, attempt / label, scene, "regular", arm, 60, observer=False)
+                if "accounting_error" in result:
+                    raise LoadError(result["accounting_error"])
+                arm_load(result["load"]["one_core_percent"], "timed " + label)
+                thermal()
+                if result["input_posts"] != 7200:
+                    raise ValueError("incomplete regular 120 Hz input schedule")
+                arms[label] = result
+            load_rule(pre["A"], pre["B"])
+            load_rule(*(arms[label]["load"]["one_core_percent"] for label in "AB"))
+            a, b = (arms[label] for label in "AB")
+            if a["common_sha256"] != b["common_sha256"]:
+                raise ValueError("configuration drift")
+            change = 100 * (b["cpu_per_attempt"] - a["cpu_per_attempt"]) / a["cpu_per_attempt"]
+            write(folder / "qualified.json", {"try": retry + 1, "order": order, "change_pct": change})
+            print(folder.name, order, f"qualified {change:+.3f}%", flush=True)
+            return change
+        except LoadError as exc:
+            reason = str(exc)
+            (attempt / "rejection.txt").write_text(reason+"\n")
+            print(folder.name, attempt.name, reason, flush=True)
+            if retry == 3 or wait_left <= 0 or time.time()+75 >= stop_epoch:
+                break
+            pause = min(30, wait_left, max(0, stop_epoch-time.time()-75))
+            time.sleep(pause)
+            wait_left -= pause
+    raise LoadError(f"{folder.name} could not qualify")
+
+
+def run_pairs(tools, out, stop_epoch):
+    # A fresh session prevents a pilot or a qualifying pair under older rules
+    # from being reused as evidence under this protocol.
+    folder = out / "paired-controls"
+    folder.mkdir()
+    summary = {"ceiling": CEILING, "balance": BALANCE, "aa": [], "AB": {"drag": [], "scroll": []}}
+    try:
+        for n in range(1, 6):
+            change = measure_slot(tools, folder / f"AA-drag-{n}", "drag", n, True, stop_epoch)
+            summary["aa"].append(change)
+            write(folder / "summary.json", summary)
+        if not neutral_control(summary["aa"]):
+            raise LoadError("A/A control was not NEUTRAL: five changes must all be within ±3%")
+        summary["control"] = "NEUTRAL"
+        for n in range(1, 6):
+            for scene in ("drag", "scroll"):
+                change = measure_slot(tools, folder / f"AB-{scene}-{n}", scene, n, False, stop_epoch)
+                summary["AB"][scene].append(change)
+                write(folder / "summary.json", summary)
+        summary["cpu_verdict"] = {scene: verdict(changes) for scene, changes in summary["AB"].items()}
+    except LoadError as exc:
+        summary["stop_reason"] = str(exc)
+        print(summary["stop_reason"], flush=True)
+    finally:
+        write(folder / "summary.json", summary)
 
 
 if __name__ == "__main__":

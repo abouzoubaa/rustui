@@ -19,7 +19,7 @@ from g0_latency import summarize_latency
 from g5_budget import check_damage_allocations
 
 SCENES = ("typing", "hover", "log", "drag", "idle", "f0-scroll", "f0-typing", "f0-idle", "f0-forced")
-CEILING, BALANCE = 10, 15
+CEILING, BALANCE = 30, 5
 
 
 class LoadError(Exception):
@@ -49,6 +49,11 @@ def verdict(values):
     if min(values) >= -3 and max(values) <= 3:
         return "NEUTRAL"
     return "INCONCLUSIVE"
+
+
+def neutral_control(changes):
+    """All five qualified identical-binary changes must be within the inclusive band."""
+    return len(changes) == 5 and all(math.isfinite(x) and -3 <= x <= 3 for x in changes)
 
 
 def arm_load(value, stage):
@@ -273,6 +278,7 @@ def experiment(stage, scene, paths, folder, deadline, baseline_display):
                 require_matching_config(a, b)
                 if a["workload"] != b["workload"]:
                     raise ValueError("mismatched inputs, display size, or completed operations")
+                load_rule(*(r["one_core_percent"] for r in record["preflight"][-2:]))
                 load_rule(*(r["load"]["one_core_percent"] for r in (a,b)))
                 record["qualified"] = True
                 pairs.append(record["arms"])
@@ -314,8 +320,8 @@ def main():
     try:
         experiment("AA","f0-forced",[paths[0],paths[0]],out/"AA-f0-forced",deadline,display)
         aa=json.loads((out/"AA-f0-forced/summary.json").read_text())
-        if aa["process_s_per_op"]["verdict"] in ("GAIN","REGRESSION"):
-            raise LoadError("A/A shows a repeatable directional bias")
+        if not neutral_control(aa["process_s_per_attempt"]["changes_pct"]["values"]):
+            raise LoadError("A/A control is not neutral across five qualified pairs")
         for scene in SCENES:
             experiment("AB",scene,paths,out/("AB-"+scene),deadline,display)
     finally:

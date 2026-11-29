@@ -4,17 +4,17 @@ Owner rule, 2026-11-21. Applies to PX-3 and all Stage P tickets. PX-1 also has i
 
 ## Stage P relative comparisons from 29 November 2026
 
-Compare the shipping profile in both frozen executables. It defaults to on for macOS. The harness explicitly records `RUSTUI_G5_PROFILE=1`, with display sync on and damage off. Record a SHA-256 fingerprint of the complete effective `RUSTUI_*` and `GPUI_FAST_*` environment in each arm. Both the values and the fingerprints must match.
+Compare the shipping profile in both frozen executables. It defaults to on for macOS. The harness explicitly records `RUSTUI_G5_PROFILE=1`, with display sync on and damage off. Record a SHA-256 fingerprint of the complete effective `RUSTUI_*` and `GPUI_FAST_*` environment in each arm. Compare the fingerprints after excluding only the recorded treatment switch and arm-specific output path. A/A uses the same executable and treatment in both arms.
 
-Before **each** measured arm, sample background CPU for 10 seconds. During that arm, sample across the entire measured window. Both readings must be at most 10% of **one core**. Exclude the measured app, the runner and its sampler, Codex/ChatGPT and their shells and agents, WindowServer, and kernel_task. Report WindowServer and kernel_task separately. Processes with unverified ancestry or CPU deltas remain in background load. The same checks apply to the A/A control. Preserve rejected attempts and their reasons. The P1b test-runner trial retains its original protocol.
+Before **each** measured arm, sample background CPU for 10 seconds. During that arm, sample across the entire measured window. Each reading must be at most 30% of **one core**. The two preflight readings must differ by at most 5 percentage points, and the two timed-window readings must also differ by at most 5 points. Save the top five background processes for each reading. Exclude the measured app, the runner and its sampler, Codex/ChatGPT and their shells and agents, WindowServer, and kernel_task. Report WindowServer and kernel_task separately. Processes with unverified ancestry or CPU deltas remain in background load. Before accepting any A/B pair, qualify five identical-binary A/A pairs under these same rules. All five unrounded paired changes in process CPU per attempted present must be within −3% to +3%, inclusive. A qualified A/A result outside that interval counts, and cannot be retried for its CPU result. Stop before A/B if the control is incomplete or non-neutral. Preserve rejected attempts and their reasons. The P1b test-runner trial retains its original protocol.
 
-Run CPU comparison pairs and their identical-binary A/A control with screen recording off. For motion workloads, use synchronized Metal drawable presentation timestamps joined to the position actually drawn and to the original input ledger for cadence and input latency. Record process user + system CPU per attempted present and per second. Run the ScreenCaptureKit pixel oracle separately for each arm and workload. Its CPU measurements are ineligible for the P verdict. The 10% ceiling and process exclusions above apply throughout the CPU comparison.
+Run CPU comparison pairs and their identical-binary A/A control with screen recording off. For motion workloads, use synchronized Metal drawable presentation timestamps joined to the position actually drawn and to the original input ledger for cadence and input latency. Record process user + system CPU per attempted present and per second. Run the ScreenCaptureKit pixel oracle separately for each arm and workload. Its CPU measurements are ineligible for the P verdict. For the P2-3b motion comparison allow up to three retries and up to 20 minutes of quiet waiting per pair. Stop at the first slot that cannot qualify.
 
 ## Profiling captures
 
 For the six P2-0 diagnostic captures, attribute CPU samples only to the RustUI Lab PID during its measured window. Before each capture, launch the frozen executable and allow at least 60 seconds for the macOS first-launch check, then take the starting load sample. Record 10-second background CPU samples and the top five background processes immediately before and after each capture, along with whole-window load and thermal status. Use the same CPU exclusions and one-core units as the paired runner.
 
-Label a capture **loaded** if any background reading exceeds 10%. Reject it for machine conditions if any reading exceeds 200% of one core or macOS reports thermal or performance throttling. Exactly 200% qualifies as loaded. Workload, CPU-accounting and profile-integrity checks still apply. The 10% ceiling continues to apply to paired before/after comparisons.
+Label a capture **loaded** if any background reading exceeds 10%. Reject it for machine conditions if any reading exceeds 200% of one core or macOS reports thermal or performance throttling. Exactly 200% qualifies as loaded. Workload, CPU-accounting and profile-integrity checks still apply. Paired comparisons use the separate 30% ceiling and 5-point balance rule above.
 
 ## Method
 
@@ -186,7 +186,7 @@ Cleanup uses a strict 72-hour cutoff and a committed report covering the capture
 
 ### Temporary loaded-machine protocol
 
-For current captures use the Stage P relative comparison rule above, including its process exclusions, separate WindowServer and kernel_task readings, and **10% of one core** limit. Save the top five background processes at each capture start.
+For current captures use the Stage P relative comparison rule above, including its process exclusions, separate WindowServer and kernel_task readings, and **30% of one core** limit with a 5-point balance requirement. Save the top five background processes at each capture start.
 
 For this owner-authorized G5-1 attempt only: wait up to 30 minutes, sampling every 60 seconds. If no sample reaches 10%, captures may proceed with **`RUSTUI_G5_BACKGROUND_LIMIT=25`** only while accepted start/end checks remain at or below 25%. Above 25%, stop and report. This opt-in does not change the default or the paired P verdict thresholds.
 

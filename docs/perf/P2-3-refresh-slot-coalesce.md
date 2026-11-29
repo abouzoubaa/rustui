@@ -6,6 +6,47 @@ The candidate is `GPUI_FAST_REFRESH_SLOT_COALESCE=1`. A uses shipping coalescing
 
 **Decision: keep the candidate opt-in.** The screen oracle passed. None of the four workloads supplied a qualified A/B pair in the ticket timebox. The synchronized, regular-input functional run showed one-refresh motion on 663/663 drag intervals and 679/680 scroll intervals over six seconds. Five adjacent pairs are still needed to establish sustained cadence, latency and CPU.
 
+## Paired retest with the 30% ceiling and 5-point balance rule
+
+**Adoption gate INCONCLUSIVE.** One of five identical-binary controls qualified. The second slot exhausted its initial attempt and three retries. Regular drag and scroll each have 0/5 A/B pairs. The 98% one-refresh target, comparative latency and process CPU verdict consequently remain open. The independent screen oracle on these executable hashes had zero failures in 25,750 images across both arms and workloads.
+
+Both control arms used shipping coalescing, the same frozen Lab executable, synchronized Metal presentation timestamps, direct launch and the 120 Hz native event driver. Screen recording was off. Each completed arm posted 7,200 inputs over 60 seconds. The runner saved the top five processes before and during each arm. Preflight and timed load comparisons both use percentages of one core. The letters identify positions in the paired analysis. Both controls ran A.
+
+| Control slot / try | Order | Preflight A / B (%) | Timed A / B (%) | Outcome |
+|---|---|---:|---:|---|
+| 1/1 | AB | 7.65 / — | 44.67 / — | timed A background 44.67% outside 0–30% of one core |
+| 1/2 | AB | 10.74 / 15.18 | 19.05 / 21.87 | Qualified, CPU change −1.73% |
+| 2/1 | BA | 7.81 / 4.12 | 45.99 / 26.29 | timed A background 45.99% outside 0–30% of one core |
+| 2/2 | BA | 11.42 / 13.33 | 27.20 / 21.40 | background 27.20/21.40% (difference 5.80) |
+| 2/3 | BA | — / 15.36 | — / 30.31 | timed B background 30.31% outside 0–30% of one core |
+| 2/4 | BA | 12.40 / 14.89 | 30.93 / 25.76 | timed A background 30.93% outside 0–30% of one core |
+
+**Qualified control only.** CPU per attempted present went from 2.742 to 2.694 ms (−1.73%). A single pair falls within the tolerance but cannot establish five-pair neutrality. Each row below is one arm of that control.
+
+| Arm | Present attempts | Presented frames | Changed intervals at one refresh | Motion p95 (ms) | Input→Metal median / p95 (ms) | Process CPU (s/s) |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 6,252 | 6,248 | 84.92% | 16.67 | 27.93 / 28.27 | 0.2857 |
+| B | 6,260 | 6,255 | 85.08% | 16.67 | 32.67 / 33.01 | 0.2811 |
+
+<details><summary>Timed background processes by capture (% of one core)</summary>
+
+| Slot/try, arm | WindowServer | kernel_task | Top five included background processes |
+|---|---:|---:|---|
+| 1/1 A | 47.82 | 16.56 | duetexpertd 20.56, WidgetRenderer_Activities 4.77, cloudd 1.95, launchd 1.70, com.apple.DriverKit-AppleBCMWLAN 1.22 |
+| 1/2 A | 47.94 | 14.90 | WidgetRenderer_Activities 4.79, cloudd 3.57, launchd 1.60, AXVisualSupportAgent 0.85, logd 0.83 |
+| 1/2 B | 47.90 | 14.90 | WidgetRenderer_Activities 4.88, cloudd 3.40, launchd 1.62, airportd 1.02, com.apple.DriverKit-AppleBCMWLAN 0.97 |
+| 2/1 A | 47.27 | 16.56 | duetexpertd 20.76, WidgetRenderer_Activities 4.77, cloudd 3.59, launchd 1.57, com.apple.DriverKit-AppleBCMWLAN 1.42 |
+| 2/1 B | 47.87 | 14.90 | bird 5.00, WidgetRenderer_Activities 4.92, fileproviderd 2.23, cloudd 2.08, launchd 1.63 |
+| 2/2 A | 47.69 | 14.90 | bird 5.30, WidgetRenderer_Activities 4.89, fileproviderd 2.32, cloudd 2.03, launchd 1.65 |
+| 2/2 B | 47.57 | 14.90 | WidgetRenderer_Activities 4.69, cloudd 1.90, launchd 1.53, com.apple.DriverKit-AppleBCMWLAN 0.97, AXVisualSupportAgent 0.82 |
+| 2/3 B | 47.64 | 14.90 | bird 5.37, WidgetRenderer_Activities 4.75, cloudd 3.90, fileproviderd 2.77, launchd 1.57 |
+| 2/4 A | 47.76 | 16.56 | WidgetRenderer_Activities 4.98, bird 4.97, cloudd 4.00, fileproviderd 2.57, launchd 1.58 |
+| 2/4 B | 48.02 | 16.56 | WidgetRenderer_Activities 4.97, deleted_helper 4.05, cloudd 3.77, launchd 1.47, logd 0.88 |
+
+</details>
+
+The per-arm result and preflight JSON files are under `target/headstart/p2-3b/paired-30-5/paired-controls/` in the measurement worktree. They include raw load samples, process identities, timing and thermal data. The earlier 10% results below retain their original thresholds.
+
 ## Idle recheck — 29 November, 21:41–21:46 UTC
 
 The five consecutive 60-second windows had a median background load of **26.76% of one core**. All five exceeded the 10% ceiling. Lab and the screen observer were closed; the sampler verified their absence at both ends of every window. macOS reported no thermal or performance warning at any boundary. WindowServer and kernel_task are shown separately and excluded from background.
@@ -34,7 +75,7 @@ The release Lab and its native helper are identical across arms. Each capture dr
 
 The one-refresh share uses intervals between changes of the displayed position. Motion p95 uses those same intervals. Input-to-display latency joins the native posting timestamp of the visible position to its first ScreenCaptureKit display time. Builds are counted at CPU draw entry. Process CPU includes user and system time from all Lab threads, including the native event driver. The P verdict uses CPU per attempted present. Screen-step p95 includes unchanged complete images, whose step is zero. CPU seconds per second are also reported because scheduling can change the number of attempts.
 
-The runner checks thermal status and measures background CPU before each comparison arm and over its timed window. It excludes the Lab, its runner and screen sampler, Codex and its agents, WindowServer and kernel_task. The last two are reported separately. The ceiling is 10% of one core. A workload needs five qualified adjacent A/B pairs, alternating order. Each pair has a 20-minute quiet wait and at most three retries. C is a standalone reference and does not enter the verdict.
+The runner checks thermal status and measures background CPU before each comparison arm and over its timed window. It excludes the Lab, its runner and screen sampler, Codex and its agents, WindowServer and kernel_task. The last two are reported separately. The ceiling for this original P2-3 run was 10% of one core. A workload needs five qualified adjacent A/B pairs, alternating order. Each pair has a 20-minute quiet wait and at most three retries. C is a standalone reference and does not enter the verdict.
 
 ## Original P2-3 reproduction
 
@@ -147,7 +188,7 @@ The repository check passed: 1,878 passed, 7 ignored, 0 failed. Candidate-mode s
 ## P2-3b — isolate screen recording from the CPU comparison
 
 Five no-Lab windows measured **19.63%, 24.28%, 21.24%, 84.18%, 19.06%** of one core. Median **21.24%**. **5/5** exceeded 10%.
-The owner’s idle stop rule applies. Step B stopped before the A/A control. The adoption gate is **INCONCLUSIVE**. The owner must decide the load rule before another CPU comparison.
+The owner’s idle stop rule applies. Step B stopped before the A/A control. The adoption gate is **INCONCLUSIVE**. The subsequent owner decision and 30% retest are recorded above.
 
 Each condition ran for 60 seconds. Five no-Lab anchors bracketed four blocks. Odd blocks ran focused Lab idle without and with recording, then regular drag without and with recording. Even blocks reversed that order. All Lab conditions used the same frozen binary, 1200 × 800 pt at 2×, the stock profile, synchronized drawables and damage off. Idle used a focused text field without scripted input. Background excludes the Lab, explicit benchmark and observer processes, Codex and its agents, WindowServer and kernel_task. The latter two are reported separately. System services such as replayd remain chargeable.
 

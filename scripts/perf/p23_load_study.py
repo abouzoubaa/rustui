@@ -4,14 +4,14 @@ import os
 import time
 
 from relative_cpu import snapshot, account
-from run_relative import thermal
+from run_relative import CEILING, thermal
 
 
 def idle_decision(samples):
     if len(samples) != 5:
         raise ValueError("five valid idle windows required")
-    return {"idle": samples, "over": sum(x > 10 for x in samples),
-            "stop_B": sum(x > 10 for x in samples) >= 3}
+    return {"idle": samples, "over": sum(x > CEILING for x in samples),
+            "stop_B": sum(x > CEILING for x in samples) >= 3}
 
 
 def mac_idle():

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Require five neutral identical-binary control pairs before comparing performance, with background CPU at most 30% of one core and loads matched within five points.
+
 - Measure drag and scroll cadence on synchronized Metal drawables, with separate screen correctness captures.
 
 - Add an opt-in macOS experiment that coalesces motion at display refresh boundaries.
