@@ -2,6 +2,8 @@
 // Each entry has five 64-bit words: scheduled, posted, handled, cumulative
 // precise wheel delta (device pixels), and native event timestamp (Mach ticks).
 #import <fcntl.h>
+#import <errno.h>
+#import <libproc.h>
 #import <stdatomic.h>
 #import <sys/mman.h>
 #import <sys/resource.h>
@@ -22,10 +24,47 @@ typedef struct {
 static P2Arrival p2arrivals[P2_CAP];
 static unsigned p2arrived;
 // Read the process CPU counters at the same Mach boundaries used by SCK.
-static bool p23measure, p23idle;
+static bool p23measure, p23idle, p23instructions;
+typedef struct {
+  int flavor, error, v6_error;
+  uint64_t instructions, cycles, energy_nj, end_tick;
+} P23Hardware;
+
+static void p23readHardware(P23Hardware *sample, int flavor) {
+#ifdef RUSAGE_INFO_V6
+  if (flavor != RUSAGE_INFO_V4) {
+    struct rusage_info_v6 usage = {0};
+    sample->flavor = RUSAGE_INFO_V6;
+    if (proc_pid_rusage(getpid(), RUSAGE_INFO_V6, (rusage_info_t *)&usage) == 0) {
+      sample->instructions = usage.ri_instructions;
+      sample->cycles = usage.ri_cycles;
+      sample->energy_nj = usage.ri_energy_nj;
+      return;
+    }
+    sample->v6_error = errno;
+    if (flavor == RUSAGE_INFO_V6 ||
+        (errno != EINVAL && errno != ENOTSUP && errno != ENOSYS)) {
+      sample->error = errno;
+      return;
+    }
+  }
+#else
+  sample->v6_error = ENOTSUP;
+#endif
+  struct rusage_info_v4 usage = {0};
+  sample->flavor = RUSAGE_INFO_V4;
+  if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&usage) != 0) {
+    sample->error = errno;
+    return;
+  }
+  sample->instructions = usage.ri_instructions;
+  sample->cycles = usage.ri_cycles;
+}
+
 typedef struct {
   uint64_t tick;
   struct rusage usage;
+  P23Hardware hw;
 } P23CpuBoundary;
 static P23CpuBoundary p23cpu[2];
 static _Atomic unsigned p23samples;
@@ -37,6 +76,10 @@ static void p23scheduleCpu(uint64_t start, uint64_t end) {
       P23CpuBoundary *sample = &p23cpu[i];
       sample->tick = mach_absolute_time();
       if (getrusage(RUSAGE_SELF, &sample->usage) != 0) abort();
+      if (p23instructions) {
+        p23readHardware(&sample->hw, i == 0 ? 0 : p23cpu[0].hw.flavor);
+        sample->hw.end_tick = mach_absolute_time();
+      }
     }
     atomic_store_explicit(&p23samples, 2, memory_order_release);
   });
@@ -142,6 +185,7 @@ static int p2control(unsigned action, NSWindow *win) {
     if (!p2dir)
       return 0;
     p23measure = [NSProcessInfo.processInfo.environment[@"RUSTUI_P23_MEASURE"] isEqualToString:@"1"];
+    p23instructions = [NSProcessInfo.processInfo.environment[@"RUSTUI_P23_INSTRUCTIONS"] isEqualToString:@"1"];
     p23idle = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"] isEqualToString:@"idle"];
     p2wheel = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"]
         isEqualToString:@"scroll"];
@@ -231,6 +275,14 @@ static int p2control(unsigned action, NSWindow *win) {
       if (atomic_load_explicit(&p23samples, memory_order_acquire) != 2 ||
           ![[NSFileManager defaultManager] fileExistsAtPath:[p2dir stringByAppendingPathComponent:@"sampled"]])
         return 1;
+      if (p23instructions) {
+        for (unsigned i = 0; i < 2; ++i) {
+          const P23Hardware *hw = &p23cpu[i].hw;
+          fprintf(stderr, "P23_HW %u %d %llu %llu %d %d %d %llu %llu %llu\n",
+                  i, getpid(), p23cpu[i].tick, hw->end_tick, hw->flavor, hw->error,
+                  hw->v6_error, hw->instructions, hw->cycles, hw->energy_nj);
+        }
+      }
       fprintf(stderr,"P23_CPU %llu %llu %.9f %.9f\n",
               (unsigned long long)p23cpu[0].tick, (unsigned long long)p23cpu[1].tick,
               p23seconds(p23cpu[1].usage.ru_utime) - p23seconds(p23cpu[0].usage.ru_utime),

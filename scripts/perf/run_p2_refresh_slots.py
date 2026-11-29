@@ -11,12 +11,14 @@ import time
 from collections import Counter
 from functools import cache
 from pathlib import Path
+from statistics import median
 
 from paired_blocks import BLOCK_SECONDS, paired_blocks
+from p23_counters import block_counters
 from p23_metal import ClockMismatch, metal_motion
 from relative_cpu import account, snapshot
 from run_p2_motion import distribution, summarize
-from run_relative import BALANCE, CEILING, LoadError, load_rule, thermal
+from run_relative import BALANCE, CEILING, LoadError, load_rule, preflight, thermal
 
 
 def write(path, data):
@@ -68,6 +70,9 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
                RUSTUI_G5_PROFILE="1", RUSTUI_DAMAGE="0", GPUI_FAST_NO_DISPLAY_SYNC="0",
                RUSTUI_P23_MEASURE="1", GPUI_FAST_REFRESH_SLOT_COALESCE=str(int(arm == "B")),
                RUSTUI_P2_DISABLE_COALESCE=str(int(arm == "C")))
+    hardware = seconds == BLOCK_SECONDS and not observer
+    if hardware:
+        env["RUSTUI_P23_INSTRUCTIONS"] = "1"
     if scene == "idle":
         # Also activates the existing focused-field fixture for both idle arms.
         env["RUSTUI_P2_1_SCK_DIR"] = str(folder)
@@ -177,6 +182,10 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
     if max(map(abs, offsets)) > .020:
         raise ValueError(f"CPU boundary skew {offsets}")
     cpu = float(user) + float(system)
+    if hardware:
+        result["hardware"] = block_counters(lines, app.pid, header[4:6], scale, result["input_posts"], cpu)
+        if result["hardware"]["energy_status"] != "available":
+            print(folder.name, result["hardware"]["energy_status"], flush=True)
     result.update(arm=arm, scene=scene, driver=driver, config_sha256=digest(config),
                   common_sha256=digest(common), observed_phase=phase,
                   forced_legacy=legacy, counts=dict(counts), cpu_user_s=float(user),
@@ -301,7 +310,13 @@ def measure_pair(tools, folder, scene, control, stop_epoch, slot, order, attempt
     if failures:
         record["rejected"] = failures
     else:
-        record["change_pct"] = 100 * (b["cpu_per_attempt"] - a["cpu_per_attempt"]) / a["cpu_per_attempt"]
+        before, after = (r["hardware"]["per_op"] for r in (a, b))
+        record["changes_per_op_pct"] = {
+            metric: 100 * (after[metric] - value) / value
+            if value is not None and after[metric] is not None else None
+            for metric, value in before.items()
+        }
+        record["change_pct"] = record["changes_per_op_pct"]["instructions"]
     write(path / "pair.json", record)
     print(folder.name, path.name, failures or f"{record['change_pct']:+.3f}%", flush=True)
     return record.get("change_pct")
@@ -315,10 +330,24 @@ def compare_blocks(tools, folder, scene, control, stop_epoch):
     for label in warmup_labels:
         motion_block(tools, folder / f"warmup-{label}", scene, label, control, stop_epoch)
 
+    qualified = {}
+
     def measure(slot, order, attempt):
-        return measure_pair(tools, folder, scene, control, stop_epoch, slot, order, attempt)
+        change = measure_pair(tools, folder, scene, control, stop_epoch, slot, order, attempt)
+        if change is not None:
+            qualified[slot] = folder / f"slot-{slot:02d}-try-{attempt}"
+        return change
 
     result = paired_blocks(measure, control=control)
+    pairs = [json.loads((qualified[slot] / "pair.json").read_text()) for slot in result["qualified_slots"]]
+    result["paired_metric_changes"] = {}
+    for metric in ("instructions", "cycles", "energy_nj", "cpu_s"):
+        values = [p["changes_per_op_pct"][metric] for p in pairs if p["changes_per_op_pct"][metric] is not None]
+        result["paired_metric_changes"][metric] = {
+            "measured_pairs": len(values), "median_pct": median(values) if values else None,
+            "min_pct": min(values) if values else None, "max_pct": max(values) if values else None,
+            "spread_pp": max(values) - min(values) if values else None,
+        }
     write(folder / "comparison.json", result)
     return result
 
@@ -326,7 +355,7 @@ def compare_blocks(tools, folder, scene, control, stop_epoch):
 def run_pairs(tools, out, stop_epoch):
     folder = out / "short-blocks"
     folder.mkdir()
-    summary = {"ceiling": CEILING, "balance": BALANCE, "seconds": BLOCK_SECONDS, "AB": {}}
+    summary = {"deciding_metric": "retired instructions per native input operation", "ceiling": CEILING, "balance": BALANCE, "seconds": BLOCK_SECONDS, "AB": {}}
     try:
         summary["AA"] = compare_blocks(tools, folder / "AA-drag", "drag", True, stop_epoch)
         if summary["AA"]["verdict"] != "NEUTRAL":

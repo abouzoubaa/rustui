@@ -8,9 +8,9 @@ Compare the shipping profile in both frozen executables. It defaults to on for m
 
 For each comparison, run one unscored 20-second warmup per distinct binary and configuration. A/A shares a warmup because both labels run the identical executable with identical settings. Measure ten adjacent pairs of 20-second blocks. Slots 1, 3, 5, 7 and 9 run A then B. Even slots run B then A. Keep setup, app startup and log flushing outside the timed window.
 
-Measure background CPU across each timed block. Exclude the measured app, the runner and its sampler, Codex/ChatGPT and their shells and agents, WindowServer and kernel_task. Report WindowServer and kernel_task separately and save the top five included processes for every block. Both readings must be ≤30% of one core and differ by ≤5 percentage points. Keep raw readings and reasons for rejection. After the ten slots, rerun each rejected pair once, in its original order, with two fresh blocks. Only qualified slots count, at most once each. Never retry a qualified pair because of its CPU result.
+Measure background CPU across each timed block. Exclude the measured app, the runner and its sampler, Codex/ChatGPT and their shells and agents, WindowServer and kernel_task. Report WindowServer and kernel_task separately and save the top five included processes for every block. Both readings must be ≤30% of one core and differ by ≤5 percentage points. Keep raw readings and reasons for rejection. After the ten slots, rerun each rejected pair once, in its original order, with two fresh blocks. Only qualified slots count, at most once each. Never retry a qualified pair because of its measured performance.
 
-Run the identical-binary A/A control with the same schedule before A/B. At least eight slots must qualify and every qualified CPU change must be within ±3%, inclusive. If the control misses either condition, stop before A/B. The P1 harness (scripts/perf/run_relative.py) reproduces the historical long-window experiment. New comparisons use scripts/perf/paired_blocks.py. The P1b test-runner trial retains its original protocol.
+Run the identical-binary A/A control with the same schedule before A/B. At least eight slots must qualify and every qualified change in retired instructions per operation must be within ±3%, inclusive. If the control misses either condition, stop before A/B. The P1 harness (scripts/perf/run_relative.py) reproduces the historical long-window experiment. New comparisons use scripts/perf/paired_blocks.py. The P1b test-runner trial retains its original protocol.
 
 Keep screen recording off during CPU comparisons. For motion, join synchronized Metal presentation timestamps to the position drawn and its native input. Report process user + system CPU per attempted present and per second. Run the ScreenCaptureKit correctness check separately.
 
@@ -24,9 +24,11 @@ Label a capture **loaded** if any background reading exceeds 10%. Reject it for 
 
 Use frozen release builds and the short-block schedule above. Keep damage off and use buffered logging with identical logging flags in both arms. Do not compile, profile, or run other loads during timing.
 
-Capture `getrusage(RUSAGE_SELF)` at both boundaries of the measured window, after warmup. The deciding metric is the user + system CPU delta divided by the number of attempted presents in that window. Include all process threads. Exclude warmup, post-window cleanup and the buffered exit flush.
+At both Mach boundaries, read the measured process’s cumulative retired instructions and cycles with `proc_pid_rusage` (`ri_instructions` and `ri_cycles`, V4 or later). Prefer V6 and read `ri_energy_nj` where available. Use the same version and PID at both boundaries. Store the raw integer snapshots and subtract before division. Missing, failed or non-increasing instruction/cycle readings are an error. If V6 is unsupported, explicitly record V4 and the reason energy is unavailable. Two zero V6 energy readings on a busy block are recorded as unavailable. Never substitute time or cycles for instructions.
 
-For each pair, calculate `(on − off) / off × 100`. Negative means less process CPU per attempted present. Report both arm medians; all qualified paired changes; and the median, minimum and maximum paired change. Preserve unrounded values for verdicts.
+The deciding metric is **retired instructions per workload operation**. For P2-3b, an operation is one posted native drag move or wheel step, with exactly 2,400 per block. This denominator stays fixed when coalescing changes the number of frames. Divide cycles, energy (nJ) and process user + system CPU time (`getrusage(RUSAGE_SELF)`) by the same count. Report CPU time per attempted present and per second as additional diagnostics. Capture includes the measured process’s native input driver and all its threads. Exclude startup, warmup, cleanup and the exit log flush.
+
+For each qualified pair, calculate `(B − A) / A × 100` on instructions per operation. Negative means fewer instructions. Report both arm medians, all qualified changes, and their median, minimum, maximum and spread. Use unrounded values for verdicts. Compare the paired spreads for instructions, cycles, energy and CPU time on the identical-binary control.
 
 PX-1's observer proof necessarily compares `RUSTUI_FRAME_PROFILE=0` versus `1`, with `RUSTUI_FRAME_LOG=buffered` in both arms. That required phase-flag comparison is separate from the general candidate rule of keeping logging flags identical. Apply the owner verdict thresholds to its process-CPU changes as well as reporting the explicit 5% observer limit.
 
@@ -43,7 +45,7 @@ A ticket is kept if `scripts/check.sh` is green and no affected scene is REGRESS
 
 Also report draw + present elapsed CPU-phase milliseconds per attempted present, key/mouse/append-to-screen median and p95 delay once PX-2 is available, and frames over 8.3 ms. These diagnostics do not change the verdict. PX-2 uses `MTLDrawable.presentedTime`, not submission time; unavailable screen-delay metrics must be identified as not measured.
 
-The Stage G CPU gate is separate and unchanged: PASS if all five paired draw + present changes ≤3%; FAIL if all five >3%; otherwise INCONCLUSIVE. Do not substitute this elapsed-phase metric for Stage P's process CPU metric.
+The historical Stage G CPU gate uses elapsed draw + present time. Stage P short-block comparisons use the instruction verdict above.
 
 ## G5 latency track
 

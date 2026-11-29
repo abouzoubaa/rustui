@@ -4,7 +4,43 @@ The [P2-3b load study](#p2-3b--isolate-screen-recording-from-the-cpu-comparison)
 
 The candidate is `GPUI_FAST_REFRESH_SLOT_COALESCE=1`. A uses shipping coalescing, B enables the candidate, and C disables coalescing through the diagnostic-only motion control. All three use the G5 profile, synchronized display, damage off and buffered logging.
 
-**Decision: keep the candidate opt-in.** The screen oracle passed. The latest identical-binary control qualified six of ten slots and missed the neutrality requirement. Regular drag and scroll have no eligible A/B results for the 98% cadence target, latency comparison or CPU verdict.
+**Decision: keep the candidate opt-in.** The identical-binary control missed the instruction repeatability gate. Drag and scroll have no qualifying candidate comparison.
+
+## Retired instructions per operation, 29 November 2026
+
+**A/A INCONCLUSIVE.** Five of ten regular-drag slots qualified on load. Only one of the five was within ±3% on instructions per operation. A neutral control requires at least eight qualified slots and all qualified changes within ±3%. The runner therefore recorded zero candidate pairs for drag and scroll. Refresh-slot coalescing stays opt-in.
+
+Both labels used shipping coalescing. Each 20-second block posted 2,400 native drag moves at 120 Hz with display sync on and screen recording off. The fixed operation count includes moves coalesced before presentation. The native input driver runs inside the Lab process, so its work is included alongside application work. One unscored warmup preceded the ten alternating pairs. Seven first-pass pairs failed the load rule and were each retried once after slot ten.
+
+All 34 timed blocks returned V6 instructions, cycles and energy for the Lab PID. The native helper took cumulative readings at both Mach boundaries alongside process user and system time. The runner stored the integer endpoints, checked their timing and subtracted before normalizing. Each accepted pair below contributes one percentage change, 100 × (B − A) / A. Arm medians and the combined block range use the ten accepted blocks.
+
+| Metric per posted move | A median | B median | Block min–max, both labels | Median paired change | Min to max paired change | Spread (points) | Within ±3% |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Retired instructions (millions) | 3.354 | 3.127 | 3.035–3.399 | -6.77% | -10.71% to +9.00% | 19.71 | 1/5 |
+| Cycles (millions) | 3.575 | 3.486 | 3.347–3.610 | -2.47% | -6.84% to +1.71% | 8.56 | 3/5 |
+| Energy (µJ) | 441.332 | 416.748 | 389.466–445.181 | -5.31% | -12.52% to +5.68% | 18.20 | 0/5 |
+| Process CPU time (ms) | 2.367 | 2.290 | 2.272–2.405 | -2.19% | -5.56% to -0.38% | 5.18 | 3/5 |
+
+Process CPU time had the narrowest paired spread (5.18 points), and instructions had the widest (19.71). All four metrics had at least one qualified change outside ±3%. The data establish no stable deciding metric on this run.
+
+| Slot | Order | Initial load A / B (%) | Retry load A / B (%) | Instructions Δ | Cycles Δ | Energy Δ | CPU time Δ |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | AB | 22.20 / 48.75 | 24.43 / 23.08 | -7.50% | -3.37% | -5.31% | -2.19% |
+| 2 | BA | 25.71 / 16.30 | 18.88 / 30.68 | — | — | — | — |
+| 3 | AB | 16.16 / 14.13 | — | -2.49% | -0.42% | -4.12% | -0.38% |
+| 4 | BA | 15.44 / 16.65 | — | -10.71% | -6.84% | -12.52% | -5.56% |
+| 5 | AB | 32.03 / 17.38 | 22.06 / 24.23 | -6.77% | -2.47% | -6.67% | -3.25% |
+| 6 | BA | 17.76 / 24.59 | 54.92 / 17.52 | — | — | — | — |
+| 7 | AB | 18.44 / 23.07 | — | +9.00% | +1.71% | +5.68% | -1.14% |
+| 8 | BA | 21.69 / 13.84 | 18.39 / 29.99 | — | — | — | — |
+| 9 | AB | 17.15 / 85.49 | 22.88 / 14.51 | — | — | — | — |
+| 10 | BA | 16.67 / 24.70 | 18.44 / 34.08 | — | — | — | — |
+
+Slots 2, 6 and 10 exceeded 30% of one core on retry. Slots 8 and 9 exceeded the five-point balance limit on retry. The remaining process-time diagnostics, as medians of qualified blocks, were 2.770 / 2.665 ms per attempted present and 0.2840 / 0.2749 CPU s/s (A / B).
+
+**Adoption gate INCONCLUSIVE.** The 98% one-refresh target, comparative input→Metal latency and candidate instructions verdict remain unmeasured. The prior screen oracle had zero failures in 25,750 images on the earlier build. This control used a rebuilt Lab and native helper, and no new candidate or screen runs were launched.
+
+Raw results are under `target/headstart/p2-3b/instructions/captures/`. Each block has the PID, counter flavor, raw boundaries, deltas and per-operation values, Metal cadence and latency, both CPU time diagnostics, the top five included background processes, and separate WindowServer and kernel_task readings. `build.json` identifies the frozen tools.
 
 ## Interleaved 20-second blocks, 29 November 2026
 

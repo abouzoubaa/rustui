@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Decide paired motion benchmarks on retired instructions per input, with cycles, energy and CPU time reported alongside.
+
 - Compare performance in interleaved 20-second blocks, with at least eight qualified pairs and a neutral identical-binary control.
 
 - Measure drag and scroll cadence on synchronized Metal drawables, with separate screen correctness captures.

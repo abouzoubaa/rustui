@@ -95,7 +95,9 @@ class P23PairProtocolTest(unittest.TestCase):
             path.mkdir()
             load = 31 if path.parent.name == "slot-01-try-1" else 25
             return {"input_posts": 2400, "common_sha256": "same", "load": {"one_core_percent": load},
-                    "cpu_per_attempt": .002}
+                    "cpu_per_attempt": .002 if path.name == "A" else .003,
+                    "hardware": {"per_op": {"instructions": 100, "cycles": 150,
+                                            "energy_nj": None, "cpu_s": .001 if path.name == "A" else .002}}}
 
         with tempfile.TemporaryDirectory() as temp, patch.object(runner, "capture", side_effect=capture) as run, \
                 patch.object(runner, "thermal", return_value="No thermal warning"):
@@ -103,6 +105,7 @@ class P23PairProtocolTest(unittest.TestCase):
         self.assertEqual(result["qualified_slots"], list(range(1, 11)))
         self.assertEqual([c.args[1].name for c in run.call_args_list[:2]], ["warmup-A", "A"])
         self.assertEqual(run.call_count, 23)
+        self.assertEqual(result["verdict"], "NEUTRAL")
 
     def test_clock_error_disqualifies_pair_even_with_balanced_load(self):
         import json

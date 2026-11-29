@@ -21,7 +21,7 @@ def block_verdict(changes, *, control=False):
 
 
 def paired_blocks(measure, *, control=False):
-    """measure returns the CPU change, or None for a rejected whole pair."""
+    """measure returns the deciding metric’s paired change, or None for a rejected pair."""
     accepted = {}
     slots = range(1, PAIR_COUNT + 1)
     for attempt in (1, 2):
@@ -30,7 +30,7 @@ def paired_blocks(measure, *, control=False):
             change = measure(slot, order, attempt)
             if change is not None:
                 if not math.isfinite(change):
-                    raise ValueError("invalid measured CPU change")
+                    raise ValueError("invalid paired metric change")
                 accepted[slot] = change
         slots = [n for n in slots if n not in accepted]
     changes = [accepted[n] for n in sorted(accepted)]
