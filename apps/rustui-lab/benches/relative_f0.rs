@@ -1,5 +1,5 @@
 //! Sustained versions of the four F0 test-window workloads. One explicit
-//! Window::draw per operation. Test windows have no physical presentations.
+//! Window::draw per operation, plus any automatic draws during input dispatch. Test windows have no physical presentations.
 #![cfg(target_os = "macos")]
 
 use rustui::{
@@ -28,20 +28,25 @@ fn theme(cx: &mut gpui::TestAppContext) {
 
 // A counter-based input stream lets both arms execute the exact same sequence.
 // The calibration run uses the same warmup with a smaller operation count.
-fn measure(batch: usize, mut operation: impl FnMut(usize)) -> usize {
+fn measure(
+    batch: usize,
+    window: &mut gpui::VisualTestContext,
+    mut operation: impl FnMut(usize, &mut gpui::VisualTestContext),
+) -> usize {
     let batches: usize = std::env::var("RUSTUI_F0_BATCHES").unwrap().parse().unwrap();
     assert!(batches > 0);
     let count = batch.checked_mul(batches).unwrap();
     let mut samples = Vec::with_capacity(count);
     for i in 0..batch {
-        operation(i);
+        operation(i, window);
     }
+    let frames_before = window.update(|win, _| win.layout_stats().frames);
     let background = cpu::Background::start().unwrap();
     let cpu_start = cpu::Snapshot::take().unwrap();
     let start = Instant::now();
     for i in 0..count {
         let tick = Instant::now();
-        operation(i);
+        operation(i, window);
         samples.push(u64::try_from(tick.elapsed().as_nanos()).unwrap());
     }
     let elapsed = start.elapsed().as_secs_f64();
@@ -49,13 +54,18 @@ fn measure(batch: usize, mut operation: impl FnMut(usize)) -> usize {
     if let Some(bg) = background {
         bg.finish(user + system).unwrap();
     }
+    let frames = window.update(|win, _| win.layout_stats().frames) - frames_before;
+    assert!(
+        frames >= count as u64,
+        "every operation includes an explicit draw"
+    );
     let mean_ms = samples.iter().map(|n| *n as f64).sum::<f64>() / count as f64 / 1e6;
     samples.sort_unstable();
     let percentile_ms = |p: usize| samples[(count * p).div_ceil(100) - 1] as f64 / 1e6;
     let median = percentile_ms(50);
     let p95 = percentile_ms(95);
     println!(
-        r#"RUSTUI_F0 {{"operations":{count},"frames":{count},"presents":0,"warmup_operations":{batch},"elapsed_s":{elapsed},"user_s":{user},"system_s":{system},"operation_mean_ms":{mean_ms},"operation_median_ms":{median},"operation_p95_ms":{p95}}}"#
+        r#"RUSTUI_F0 {{"operations":{count},"frames":{frames},"presents":0,"warmup_operations":{batch},"elapsed_s":{elapsed},"user_s":{user},"system_s":{system},"operation_mean_ms":{mean_ms},"operation_median_ms":{median},"operation_p95_ms":{p95}}}"#
     );
     count
 }
@@ -79,9 +89,9 @@ fn scroll(cx: &mut gpui::TestAppContext) {
         .into();
     let (_, w) = cx.add_window_view(|_, app| ComponentHost::new(Rows(rows), app));
     w.update(|win, app| {
-        let _ = win.draw(app);
+        win.draw(app).clear(app);
     });
-    measure(300, |i| {
+    measure(300, w, |i, w| {
         w.simulate_event(gpui::ScrollEvent {
             position: gpui::point(gpui::px(200.), gpui::px(200.)),
             delta: gpui::ScrollDelta::Pixels(gpui::point(
@@ -91,7 +101,7 @@ fn scroll(cx: &mut gpui::TestAppContext) {
             ..Default::default()
         });
         w.update(|win, app| {
-            let _ = win.draw(app);
+            win.draw(app).clear(app);
         });
     });
 }
@@ -117,13 +127,13 @@ fn typing(cx: &mut gpui::TestAppContext) {
     let expected = source.clone();
     let (owner, w) = cx.add_window_view(|_, app| ComponentHost::new(Editor(source), app));
     w.update(|win, app| {
-        let _ = win.draw(app);
+        win.draw(app).clear(app);
     });
     w.simulate_click(
         gpui::point(gpui::px(100.), gpui::px(30.)),
         gpui::Modifiers::default(),
     );
-    measure(200, |i| {
+    measure(200, w, |i, w| {
         // Undo each run of 100 insertions with 100 single-character deletions.
         // This bounds line length and the cost of parsing over a sustained run.
         if i % 200 < 100 {
@@ -132,7 +142,7 @@ fn typing(cx: &mut gpui::TestAppContext) {
             w.simulate_keystrokes("backspace");
         }
         w.update(|win, app| {
-            let _ = win.draw(app);
+            win.draw(app).clear(app);
         });
         if i % 200 == 99 {
             w.update(|_, app| {
@@ -163,11 +173,11 @@ fn idle(cx: &mut gpui::TestAppContext) {
     let (_, w) =
         cx.add_window_view(|_, app| ComponentHost::new(Panels { rows: 60, value: 0 }, app));
     w.update(|win, app| {
-        let _ = win.draw(app);
+        win.draw(app).clear(app);
     });
-    measure(60, |_| {
+    measure(60, w, |_, w| {
         w.update(|win, app| {
-            let _ = win.draw(app);
+            win.draw(app).clear(app);
         });
     });
 }
@@ -185,16 +195,16 @@ fn forced(cx: &mut gpui::TestAppContext) {
         )
     });
     w.update(|win, app| {
-        let _ = win.draw(app);
+        win.draw(app).clear(app);
     });
-    let n = measure(100, |_| {
+    let n = measure(100, w, |_, w| {
         owner.update(w, |host, cx| {
             host.component_mut().value += 1;
             cx.notify();
         });
         w.update(|win, app| {
             win.refresh();
-            let _ = win.draw(app);
+            win.draw(app).clear(app);
         });
     });
     w.update(|_, app| assert_eq!(owner.read(app).component().value, (n + 100) as u64));

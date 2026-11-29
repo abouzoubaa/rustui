@@ -173,8 +173,8 @@ def run_arm(binary, scene, log, batches=None, calibration=False, deadline=None):
         if not any("1 passed; 0 failed" in l for l in lines):
             raise ValueError(f"F0 test did not complete: {log}")
         result.update(attempts=result["frames"], workload=[scene,result["operations"],result["warmup_operations"]])
-        # One dispatch and draw per operation. Headless elapsed latency is not CPU time.
-        result["dispatch_draw_wall_ms_per_attempt"] = result["operation_mean_ms"]
+        # Per-operation wall time includes any automatic draws during input dispatch.
+        result["dispatch_draw_wall_ms_per_op"] = result["operation_mean_ms"]
     else:
         result = lab_metrics(lines,scene)
     cpu = result["user_s"]+result["system_s"]
@@ -210,7 +210,7 @@ def screen_load(record, label):
 def summarize(pairs):
     result = {"qualified":len(pairs)}
     for metric in ("process_s_per_attempt","process_s_per_op","draw_present_ms_per_attempt",
-                   "dispatch_draw_wall_ms_per_attempt"):
+                   "dispatch_draw_wall_ms_per_op"):
         if pairs and all(p[a].get(metric) is not None for p in pairs for a in ("A","B")):
             a,b = ([p[arm][metric] for p in pairs] for arm in ("A","B"))
             changes = [100*(y-x)/x for x,y in zip(a,b)]
