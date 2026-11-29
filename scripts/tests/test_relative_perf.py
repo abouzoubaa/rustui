@@ -34,6 +34,18 @@ class RelativePerf(unittest.TestCase):
                           r["kernel_task_one_core_percent"]), (40,10,5))
         self.assertEqual(r["top5"][0],(40,57,"/other"))
 
+    def test_twenty_second_block_uses_explicit_window(self):
+        a, b = sample(), sample(True)
+        for kind in ("kernel", "ps", "host"):
+            b[kind] = (a[kind][0] + 20, *b[kind][1:])
+        b["host"] = (b["host"][0], .001, [7200, 7200, 9600, 0])
+        with self.assertRaises(ValueError):
+            account(a, b, 42, 15, 20)
+        r = account(a, b, 42, 15, 20, minimum=19, expected_seconds=20)
+        self.assertEqual(r["elapsed_s"], 20)
+        with self.assertRaises(ValueError):
+            account(a, b, 42, 15, 19, minimum=19, expected_seconds=20)
+
     def test_missing_or_reused_required_pid(self):
         for pid in (42,624):
             for remove in (True,False):

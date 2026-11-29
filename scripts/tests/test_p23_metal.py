@@ -45,57 +45,77 @@ class P23MetalTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             idle_decision([11,11])
 
+
 class P23PairProtocolTest(unittest.TestCase):
-    def run_matrix(self, changes):
-        import json
+    def test_order_and_deferred_retries(self):
+        from paired_blocks import paired_blocks
+        calls = []
+
+        def measure(slot, order, attempt):
+            calls.append((slot, order, attempt))
+            if slot == 3 or (slot == 8 and attempt == 1):
+                return None
+            return 0.
+
+        result = paired_blocks(measure)
+        self.assertEqual(calls[:10], [(n, "AB" if n % 2 else "BA", 1) for n in range(1, 11)])
+        self.assertEqual(calls[10:], [(3, "AB", 2), (8, "BA", 2)])
+        self.assertEqual(result["qualified_slots"], [1, 2, 4, 5, 6, 7, 8, 9, 10])
+        self.assertEqual(result["verdict"], "NEUTRAL")
+
+    def test_block_verdict(self):
+        from paired_blocks import block_verdict
+        for n in (8, 9, 10):
+            self.assertEqual(block_verdict([-3] * n), "GAIN")
+            self.assertEqual(block_verdict([-3] * n, control=True), "NEUTRAL")
+            self.assertEqual(block_verdict([3.001] * n), "REGRESSION")
+            self.assertEqual(block_verdict([-3, 0] + [3] * (n-2)), "NEUTRAL")
+            self.assertEqual(block_verdict([3.001] + [1] * (n-1)), "INCONCLUSIVE")
+        self.assertEqual(block_verdict([0] * 7), "INCONCLUSIVE")
+        self.assertEqual(block_verdict([0] * 9 + [float("nan")]), "INCONCLUSIVE")
+
+    def test_qualified_control_before_both_workloads(self):
+        import tempfile
+        from unittest.mock import patch
+        import run_p2_refresh_slots as runner
+        for verdict, expected in [("NEUTRAL", ["AA-drag", "AB-drag", "AB-scroll"]),
+                                  ("GAIN", ["AA-drag"]), ("INCONCLUSIVE", ["AA-drag"])]:
+            with tempfile.TemporaryDirectory() as directory, patch.object(
+                    runner, "compare_blocks", return_value={"verdict": verdict}) as compare:
+                runner.run_pairs(None, Path(directory), float("inf"))
+                self.assertEqual([c.args[1].name for c in compare.call_args_list], expected)
+
+    def test_warmup_and_baseline_treatment_in_both_control_arms(self):
         import tempfile
         from unittest.mock import patch
         import run_p2_refresh_slots as runner
 
+        def capture(tools, path, scene, driver, arm, seconds, observer):
+            self.assertEqual((arm, seconds, driver, observer), ("A", 20, "regular", False))
+            path.mkdir()
+            load = 31 if path.parent.name == "slot-01-try-1" else 25
+            return {"input_posts": 2400, "common_sha256": "same", "load": {"one_core_percent": load},
+                    "cpu_per_attempt": .002}
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(runner, "capture", side_effect=capture) as run, \
+                patch.object(runner, "thermal", return_value="No thermal warning"):
+            result = runner.compare_blocks(None, Path(temp)/"AA", "drag", True, float("inf"))
+        self.assertEqual(result["qualified_slots"], list(range(1, 11)))
+        self.assertEqual([c.args[1].name for c in run.call_args_list[:2]], ["warmup-A", "A"])
+        self.assertEqual(run.call_count, 23)
+
+    def test_clock_error_disqualifies_pair_even_with_balanced_load(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+        import run_p2_refresh_slots as runner
+        a = {"load": {"one_core_percent": 12}, "clock_error": "host clocks disagree"}
+        b = {"load": {"one_core_percent": 12}, "common_sha256": "same", "cpu_per_attempt": .003}
         with tempfile.TemporaryDirectory() as directory, patch.object(
-                runner, "measure_slot", side_effect=changes) as slot:
-            out = Path(directory)
-            runner.run_pairs(None, out, float("inf"))
-            summary = json.loads((out / "paired-controls" / "summary.json").read_text())
-        return summary, [call.args[2:5] for call in slot.call_args_list]
-
-    def test_control_blocks_both_workloads_on_any_outlier(self):
-        summary, calls = self.run_matrix([0, 3.01, 0, 0, 0])
-        self.assertEqual(calls, [("drag", n, True) for n in range(1, 6)])
-        self.assertEqual(summary["AB"], {"drag": [], "scroll": []})
-        self.assertIn("not NEUTRAL", summary["stop_reason"])
-
-    def test_incomplete_control_cannot_open_comparison(self):
-        from run_relative import LoadError
-        summary, calls = self.run_matrix([0, LoadError("no qualified pair")])
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(summary["aa"], [0])
-        self.assertEqual(summary["AB"], {"drag": [], "scroll": []})
-
-    def test_only_neutral_control_opens_five_slots_for_each_workload(self):
-        summary, calls = self.run_matrix([-3, 3, 1, -1, 0] + [0] * 10)
-        self.assertEqual(calls[5:], [(scene, n, False) for n in range(1, 6)
-                                     for scene in ("drag", "scroll")])
-        self.assertEqual(summary["cpu_verdict"], {"drag": "NEUTRAL", "scroll": "NEUTRAL"})
-
-    def test_timed_imbalance_retries_whole_pair_in_same_order(self):
-        import json
-        import tempfile
-        from unittest.mock import patch
-        import run_p2_refresh_slots as runner
-
-        def result(load):
-            return {"load": {"one_core_percent": load}, "input_posts": 7200,
-                    "cpu_per_attempt": .002, "common_sha256": "frozen"}
-
-        with tempfile.TemporaryDirectory() as directory, \
-                patch.object(runner, "quiet", return_value={"one_core_percent": 25}), \
-                patch.object(runner, "thermal"), patch.object(runner.time, "sleep"), \
-                patch.object(runner, "capture", side_effect=map(result, [23, 29, 25, 30])) as capture:
-            slot = Path(directory) / "slot"
-            self.assertEqual(runner.measure_slot(None, slot, "drag", 2, True, float("inf")), 0)
-            self.assertEqual([c.args[1].name for c in capture.call_args_list], list("BABA"))
-            self.assertTrue(all(c.args[4] == "A" and not c.kwargs["observer"]
-                                for c in capture.call_args_list))
-            self.assertIn("difference 6.00", (slot / "try1" / "rejection.txt").read_text())
-            self.assertEqual(json.loads((slot / "qualified.json").read_text())["try"], 2)
+                runner, "motion_block", side_effect=[a, b]) as captured, patch.object(
+                runner, "thermal", return_value="No thermal warning"):
+            folder = Path(directory)
+            self.assertIsNone(runner.measure_pair(None, folder, "drag", True, float("inf"), 3, "AB", 2))
+            record = json.loads((folder / "slot-03-try-2" / "pair.json").read_text())
+        self.assertEqual(captured.call_count, 2)
+        self.assertEqual(record["rejected"], ["A: host clocks disagree"])

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Require five neutral identical-binary control pairs before comparing performance, with background CPU at most 30% of one core and loads matched within five points.
+- Compare performance in interleaved 20-second blocks, with at least eight qualified pairs and a neutral identical-binary control.
 
 - Measure drag and scroll cadence on synchronized Metal drawables, with separate screen correctness captures.
 

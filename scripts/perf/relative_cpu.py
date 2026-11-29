@@ -111,7 +111,7 @@ def interval(a, b, key, minimum):
     return elapsed, v0, v1
 
 
-def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harness_pids=(), details=False):
+def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harness_pids=(), details=False, expected_seconds=60):
     if not a["boot"] or a["boot"] != b["boot"] or not a["cores"] or a["cores"] != b["cores"]:
         raise ValueError("host identity or CPU capacity changed")
     cores = a["cores"]
@@ -142,7 +142,7 @@ def account(a, b, pid=None, app_seconds=None, work_seconds=None, minimum=9, harn
         raise ValueError("negative or impossible per-PID CPU delta")
     app_pct = 0.0
     if pid is not None:
-        if not (work_seconds is not None and work_seconds >= 60 and
+        if not (work_seconds is not None and work_seconds >= expected_seconds and
                 abs(work_seconds - hh) <= 2 and app_seconds is not None and
                 math.isfinite(app_seconds) and 0 < app_seconds <= work_seconds * cores):
             raise ValueError("missing, short, or mismatched application window")

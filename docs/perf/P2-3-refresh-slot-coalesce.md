@@ -4,7 +4,39 @@ The [P2-3b load study](#p2-3b--isolate-screen-recording-from-the-cpu-comparison)
 
 The candidate is `GPUI_FAST_REFRESH_SLOT_COALESCE=1`. A uses shipping coalescing, B enables the candidate, and C disables coalescing through the diagnostic-only motion control. All three use the G5 profile, synchronized display, damage off and buffered logging.
 
-**Decision: keep the candidate opt-in.** The screen oracle passed. None of the four workloads supplied a qualified A/B pair in the ticket timebox. The synchronized, regular-input functional run showed one-refresh motion on 663/663 drag intervals and 679/680 scroll intervals over six seconds. Five adjacent pairs are still needed to establish sustained cadence, latency and CPU.
+**Decision: keep the candidate opt-in.** The screen oracle passed. The latest identical-binary control qualified six of ten slots and missed the neutrality requirement. Regular drag and scroll have no eligible A/B results for the 98% cadence target, latency comparison or CPU verdict.
+
+## Interleaved 20-second blocks, 29 November 2026
+
+**Adoption gate INCONCLUSIVE.** Six of ten identical-binary drag slots qualified. Eight were required, and three of the six qualified changes exceeded the ±3% repeatability band. Regular drag and scroll each have 0/10 candidate A/B pairs. Candidate cadence, latency and CPU could therefore supply no adoption verdict. The existing independent screen oracle found zero failures in 25,750 images on the same frozen build.
+
+Both control labels used shipping coalescing, the same executable and settings, a 120 Hz native drag script, display sync on and screen recording off. One 20-second warmup preceded the ten slots. Each timed block scheduled 2,400 events. CPU is process user + system time per attempted present, with percentages calculated as (B − A) / A regardless of chronological order. The seven rejected first-pass slots each received at most one fresh pair after slot ten. No qualified slot was retried.
+
+| Control slot | Order | First background A / B (% of one core) | Retry background A / B (%) | Qualified CPU change or final rejection |
+|---:|---|---:|---:|---|
+| 1 | AB | 22.23 / 16.31 | 8.68 / 11.20 | -1.67% |
+| 2 | BA | 13.25 / 50.98 | 13.29 / 95.18 | Over 30% |
+| 3 | AB | 85.57 / 15.29 | Clock mismatch | Clock mismatch |
+| 4 | BA | 16.18 / 18.55 | — | -6.41% |
+| 5 | AB | 54.97 / 18.78 | 42.60 / 9.70 | Over 30% |
+| 6 | BA | 22.47 / 14.73 | 10.69 / 15.60 | +2.33% |
+| 7 | AB | 10.25 / 50.90 | 35.86 / 27.72 | Over 30% |
+| 8 | BA | 15.75 / 18.15 | — | -9.83% |
+| 9 | AB | 24.58 / 17.56 | 18.58 / 14.19 | -1.80% |
+| 10 | BA | 20.06 / 21.29 | — | -10.89% |
+
+Across qualified slots, median CPU change was -4.10%, ranging from -10.89% to +2.33% (spread 13.22 points). The −6.41%, −9.83% and −10.89% changes occurred in B-first slots. Both sides ran the same code. These data cannot establish a candidate speedup.
+
+| Control label | Presented frames (sum) | One-refresh share of changed intervals | Motion p95 (ms) | Input→Metal median / p95 (ms) | CPU ms/attempt | CPU s/s |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 12,255 | 82.81% | 16.67 | 31.14 / 34.20 | 2.748 | 0.2828 |
+| B | 12,396 | 84.19% | 16.67 | 27.52 / 33.20 | 2.608 | 0.2689 |
+
+The macOS kernel CPU counter had one-second resolution. One second over a 20-second block is five percentage points of one core, the same size as the balance limit. The qualification table uses the recorded values without rounding them for admission.
+
+The share pools interval counts across qualified blocks. Timing and CPU columns show the median of the six corresponding block statistics. Background samples, the top five included processes and separate WindowServer and kernel_task readings are saved per completed block under `target/headstart/p2-3b/interleaved-final/short-blocks/`.
+
+**Capture integrity.** Slot 3’s retry stopped in A when the Metal callback and input clocks disagreed by 1.042 ms, above the existing 1 ms tolerance. That block has no saved load summary and B did not run. The slot was rejected. The runner now retains the block’s CPU/load evidence and rejects the pair on this clock error. The remaining scheduled retries used the same binaries and settings. An earlier run warmed the identical control twice. Its 5/10 qualified slots and all its timings were excluded from the result above.
 
 ## Paired retest with the 30% ceiling and 5-point balance rule
 

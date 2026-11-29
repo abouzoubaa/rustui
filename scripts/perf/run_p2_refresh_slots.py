@@ -12,11 +12,11 @@ from collections import Counter
 from functools import cache
 from pathlib import Path
 
-from p23_metal import metal_motion
+from paired_blocks import BLOCK_SECONDS, paired_blocks
+from p23_metal import ClockMismatch, metal_motion
 from relative_cpu import account, snapshot
 from run_p2_motion import distribution, summarize
-from run_relative import (BALANCE, CEILING, LoadError, arm_load, load_rule,
-                          neutral_control, preflight, thermal, verdict)
+from run_relative import BALANCE, CEILING, LoadError, load_rule, thermal
 
 
 def write(path, data):
@@ -107,10 +107,10 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
                     raise ValueError(f"unexpected process/display configuration {header}")
                 scale = header[2] / header[3] / 1e9
                 sleep_to(header[4] - int(.35 / scale), scale)
-                if seconds == 60:
+                if seconds in (BLOCK_SECONDS, 60):
                     begin = snapshot()
                 sleep_to(header[5], scale)
-                if seconds == 60:
+                if seconds in (BLOCK_SECONDS, 60):
                     end = snapshot(end=True)
                 (folder / "sampled").touch()
                 if app.wait(timeout=20):
@@ -163,7 +163,12 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
     if scene != "idle":
         ledger = (folder / "inputs.bin").read_bytes()
         result["input_posts"] = struct.unpack_from("<12Q", ledger)[6]
-        result["metal"] = metal_motion(events, ledger, scene)
+        try:
+            result["metal"] = metal_motion(events, ledger, scene)
+        except ClockMismatch as error:
+            if observer or seconds != BLOCK_SECONDS:
+                raise
+            result["clock_error"] = str(error)
     marks = [line.split() for line in lines if line.startswith("P23_CPU ")]
     if len(marks) != 1:
         raise ValueError("missing process CPU boundaries")
@@ -178,33 +183,14 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
                   cpu_sys_s=float(system), cpu_boundary_offsets_s=offsets,
                   cpu_per_attempt=cpu/counts["attempt"], cpu_s_s=cpu/seconds,
                   builds_s=counts["draw"]/seconds)
-    if seconds == 60:
+    if seconds in (BLOCK_SECONDS, 60):
         try:
-            result["load"] = account(begin, end, app.pid, cpu, seconds, minimum=59,
+            result["load"] = account(begin, end, app.pid, cpu, seconds, minimum=seconds - 1, expected_seconds=seconds,
                                      harness_pids=(os.getpid(), obs.pid) if obs else (os.getpid(),), details=True)
         except ValueError as error:
             result["accounting_error"] = str(error)
     write(folder / "result.json", result)
     return result
-
-
-def quiet(deadline, record, path, other=None):
-    while time.monotonic() < deadline:
-        try:
-            sample = preflight()
-            record.append(sample)
-            write(path, record)
-            sample["thermal"] = thermal()
-            write(path, record)
-            arm_load(sample["one_core_percent"], "preflight")
-            if other is not None:
-                load_rule(other, sample["one_core_percent"])
-            return sample
-        except (ValueError, LoadError) as e:
-            record.append({"rejection": str(e)})
-            write(path, record)
-            time.sleep(min(40, max(0, deadline-time.monotonic()-10)))
-    return None
 
 
 def frozen_tools(tools):
@@ -275,76 +261,79 @@ def main():
                 print(folder.name, "oracle failures", len(result["failures"]), flush=True)
 
 
-def measure_slot(tools, folder, scene, number, control, stop_epoch):
-    folder.mkdir()
-    order = "AB" if number % 2 else "BA"
-    wait_left = 20 * 60
-    for retry in range(4):
-        attempt = folder / f"try{retry+1}"
-        attempt.mkdir()
-        pre, arms = {}, {}
+def motion_block(tools, path, scene, label, control, stop_epoch):
+    if time.time() + BLOCK_SECONDS + 8 > stop_epoch:
+        raise TimeoutError("measurement timebox")
+    arm = "A" if control else label
+    result = capture(tools, path, scene, "regular", arm, BLOCK_SECONDS, observer=False)
+    if result["input_posts"] != BLOCK_SECONDS * 120:
+        raise ValueError("incomplete regular 120 Hz input schedule")
+    return result
+
+
+def measure_pair(tools, folder, scene, control, stop_epoch, slot, order, attempt):
+    path = folder / f"slot-{slot:02d}-try-{attempt}"
+    path.mkdir()
+    arms = {}
+    failures = []
+    thermals = {}
+    for label in order:
         try:
-            for label in order:
-                now = time.monotonic()
-                deadline = min(now + wait_left, now + stop_epoch - time.time() - 75)
-                sample = quiet(deadline, [], attempt / f"preflight-{label}.json", pre.get(order[0]))
-                wait_left -= time.monotonic() - now
-                if sample is None:
-                    raise LoadError("quiet wait or ticket timebox exhausted")
-                pre[label] = sample["one_core_percent"]
-                arm = "A" if control else label
-                result = capture(tools, attempt / label, scene, "regular", arm, 60, observer=False)
-                if "accounting_error" in result:
-                    raise LoadError(result["accounting_error"])
-                arm_load(result["load"]["one_core_percent"], "timed " + label)
-                thermal()
-                if result["input_posts"] != 7200:
-                    raise ValueError("incomplete regular 120 Hz input schedule")
-                arms[label] = result
-            load_rule(pre["A"], pre["B"])
-            load_rule(*(arms[label]["load"]["one_core_percent"] for label in "AB"))
-            a, b = (arms[label] for label in "AB")
-            if a["common_sha256"] != b["common_sha256"]:
-                raise ValueError("configuration drift")
-            change = 100 * (b["cpu_per_attempt"] - a["cpu_per_attempt"]) / a["cpu_per_attempt"]
-            write(folder / "qualified.json", {"try": retry + 1, "order": order, "change_pct": change})
-            print(folder.name, order, f"qualified {change:+.3f}%", flush=True)
-            return change
-        except LoadError as exc:
-            reason = str(exc)
-            (attempt / "rejection.txt").write_text(reason+"\n")
-            print(folder.name, attempt.name, reason, flush=True)
-            if retry == 3 or wait_left <= 0 or time.time()+75 >= stop_epoch:
-                break
-            pause = min(30, wait_left, max(0, stop_epoch-time.time()-75))
-            time.sleep(pause)
-            wait_left -= pause
-    raise LoadError(f"{folder.name} could not qualify")
+            thermals[label] = [thermal()]
+            arms[label] = motion_block(tools, path / label, scene, label, control, stop_epoch)
+            for key in ("clock_error", "accounting_error"):
+                if key in arms[label]:
+                    failures.append(f"{label}: {arms[label][key]}")
+            thermals[label].append(thermal())
+        except LoadError as error:
+            failures.append(f"{label}: {error}")
+    record = {"slot": slot, "order": order, "attempt": attempt, "thermal": thermals}
+    if not failures:
+        a, b = (arms[label] for label in "AB")
+        if a["common_sha256"] != b["common_sha256"]:
+            raise ValueError("configuration drift")
+        loads = [r["load"]["one_core_percent"] for r in (a, b)]
+        record["background_pct"] = loads
+        try:
+            load_rule(*loads)
+        except LoadError as error:
+            failures.append(str(error))
+    if failures:
+        record["rejected"] = failures
+    else:
+        record["change_pct"] = 100 * (b["cpu_per_attempt"] - a["cpu_per_attempt"]) / a["cpu_per_attempt"]
+    write(path / "pair.json", record)
+    print(folder.name, path.name, failures or f"{record['change_pct']:+.3f}%", flush=True)
+    return record.get("change_pct")
+
+
+def compare_blocks(tools, folder, scene, control, stop_epoch):
+    folder.mkdir()
+
+    # Both A/A labels use the same binary and configuration.
+    warmup_labels = "A" if control else "AB"
+    for label in warmup_labels:
+        motion_block(tools, folder / f"warmup-{label}", scene, label, control, stop_epoch)
+
+    def measure(slot, order, attempt):
+        return measure_pair(tools, folder, scene, control, stop_epoch, slot, order, attempt)
+
+    result = paired_blocks(measure, control=control)
+    write(folder / "comparison.json", result)
+    return result
 
 
 def run_pairs(tools, out, stop_epoch):
-    # A fresh session prevents a pilot or a qualifying pair under older rules
-    # from being reused as evidence under this protocol.
-    folder = out / "paired-controls"
+    folder = out / "short-blocks"
     folder.mkdir()
-    summary = {"ceiling": CEILING, "balance": BALANCE, "aa": [], "AB": {"drag": [], "scroll": []}}
+    summary = {"ceiling": CEILING, "balance": BALANCE, "seconds": BLOCK_SECONDS, "AB": {}}
     try:
-        for n in range(1, 6):
-            change = measure_slot(tools, folder / f"AA-drag-{n}", "drag", n, True, stop_epoch)
-            summary["aa"].append(change)
-            write(folder / "summary.json", summary)
-        if not neutral_control(summary["aa"]):
-            raise LoadError("A/A control was not NEUTRAL: five changes must all be within ±3%")
-        summary["control"] = "NEUTRAL"
-        for n in range(1, 6):
-            for scene in ("drag", "scroll"):
-                change = measure_slot(tools, folder / f"AB-{scene}-{n}", scene, n, False, stop_epoch)
-                summary["AB"][scene].append(change)
-                write(folder / "summary.json", summary)
-        summary["cpu_verdict"] = {scene: verdict(changes) for scene, changes in summary["AB"].items()}
-    except LoadError as exc:
-        summary["stop_reason"] = str(exc)
-        print(summary["stop_reason"], flush=True)
+        summary["AA"] = compare_blocks(tools, folder / "AA-drag", "drag", True, stop_epoch)
+        if summary["AA"]["verdict"] != "NEUTRAL":
+            summary["stop_reason"] = "identical-binary A/A control did not qualify as NEUTRAL"
+            return
+        for scene in ("drag", "scroll"):
+            summary["AB"][scene] = compare_blocks(tools, folder / f"AB-{scene}", scene, False, stop_epoch)
     finally:
         write(folder / "summary.json", summary)
 

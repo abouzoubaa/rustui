@@ -6,6 +6,10 @@ import struct
 from run_p2_motion import distribution
 
 
+class ClockMismatch(ValueError):
+    """The callback and the input ledger disagree on the host clock."""
+
+
 def position_id(scene, values):
     x, y = values[:2]
     if scene == "scroll":
@@ -59,7 +63,7 @@ def metal_motion(events, ledger, scene):
             unshown += start <= commit["mach"] < end
             continue
         if abs(e["callback_mach"] * scale - e["callback_host"]) > .001:
-            raise ValueError("Metal host and native input clocks disagree")
+            raise ClockMismatch("Metal host and native input clocks disagree")
         if not start*scale <= t < end*scale:
             continue
         seq = positions[(key[0], commit["draw"])]
