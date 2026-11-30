@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in Lab diagnostic that counts executor submissions, native timers and Metal work per input and frame.
+
 - Generate regular benchmark input in a separate process so Lab CPU and energy exclude the driver’s spin wait.
 
 - Report missed refreshes, displayed position steps and process costs per built frame for the drag and scroll benchmark.

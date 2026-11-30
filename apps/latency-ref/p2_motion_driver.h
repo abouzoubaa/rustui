@@ -76,6 +76,7 @@ static void p23scheduleCpu(uint64_t start, uint64_t end) {
       mach_wait_until(boundaries[i]);
       P23CpuBoundary *sample = &p23cpu[i];
       sample->tick = mach_absolute_time();
+      p24_os_sample(i);
       if (getrusage(RUSAGE_SELF, &sample->usage) != 0) abort();
       if (p23instructions) {
         p23readHardware(&sample->hw, i == 0 ? 0 : p23cpu[0].hw.flavor);

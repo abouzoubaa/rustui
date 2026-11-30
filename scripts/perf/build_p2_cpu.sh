@@ -11,10 +11,23 @@ source_args=()
 if [[ -n "$P2_CARGO_SOURCE" ]]; then
     source_args=(--config "source.vendored-sources.directory=\"$P2_CARGO_SOURCE\"")
 fi
-xcrun clang -O2 -fobjc-arc -dynamiclib apps/latency-ref/native_input.m -framework AppKit -framework QuartzCore -framework CoreGraphics -o "$helper"
+arms=(plain diagnostic)
+objc_flags=()
+lab_features=()
+if [[ "${2:-}" == --wakes ]]; then
+    arms=(plain)
+    objc_flags=(-DP2_MOTION_DRIVER -DP24_WAKE_DIAGNOSTIC)
+    lab_features=(--features p2-motion-diagnostics,rustui/p2-counters)
+    export RUSTUI_P2_BUILD_MOTION_CONTROL=1
+    xcrun swiftc -O -parse-as-library -target arm64-apple-macos14.0 apps/latency-ref/p2_motion_pixels.swift -o "$out/pixels"
+    xcrun clang -O2 -fobjc-arc -Wall -Werror -dynamiclib apps/latency-ref/p24_wakes.m \
+        -framework AppKit -framework QuartzCore -framework Metal -o "$out/libP24Wakes.dylib"
+    xcrun clang -Wall -Wextra -Werror -O2 apps/latency-ref/p2_motion_feeder.c -o "$out/p2-motion-feeder"
+fi
+xcrun clang "${objc_flags[@]}" -O2 -fobjc-arc -dynamiclib apps/latency-ref/native_input.m -framework AppKit -framework QuartzCore -framework CoreGraphics -o "$helper"
 xcrun swiftc -O -parse-as-library -target arm64-apple-macos14.0 apps/latency-ref/p2_pixels.swift -o "$out/p2-pixels"
-for arm in plain diagnostic; do
-    features=()
+for arm in "${arms[@]}"; do
+    features=("${lab_features[@]}")
     if [[ "$arm" == diagnostic ]]; then features=(--features p2-counters); fi
     pinned_cargo "${source_args[@]}" rustc -p rustui-lab --bin rustui-lab --release --offline --locked "${features[@]}" --message-format=json-render-diagnostics -- -C "link-arg=-Wl,-needed_library,$helper" > "$out/$arm.build"
     cp "$CARGO_TARGET_DIR/release/rustui-lab" "$out/$arm"

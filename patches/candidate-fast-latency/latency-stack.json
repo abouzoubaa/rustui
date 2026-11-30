@@ -58,6 +58,8 @@
     "gpui-fast-standalone-present-order-v1-fast.json",
     "../proposed/gpui-fast-p2-work-counters-v1-fast.json",
     "../proposed/gpui-fast-p2-motion-control-v1-fast.json",
-    "../proposed/gpui-fast-p2-refresh-slot-v1-fast.json"
+    "../proposed/gpui-fast-p2-refresh-slot-v1-fast.json",
+    "../proposed/gpui-fast-p2-wake-counts-v1-fast.json",
+    "../proposed/gpui-kit-p24-caret-wake-trial-v1.json"
   ]
 }

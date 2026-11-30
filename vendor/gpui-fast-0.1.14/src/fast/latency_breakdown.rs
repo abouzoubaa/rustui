@@ -32,6 +32,8 @@ struct Win {
     live: HashMap<u64, u64>,
 }
 enum Rec {
+    #[cfg(feature = "test-support")]
+    Wake(&'static str, &'static std::panic::Location<'static>, u64),
     Point(&'static str, WindowId, u64, u64, u64),
     Input(WindowId, &'static str, u64, u64, u64),
     Paint(WindowId, &'static str, u64, u64, u64, u64),
@@ -279,6 +281,14 @@ pub fn fast_latency_config(window: WindowId, kind: &'static str, values: [f64; 4
     let tick = fast_latency_tick();
     record(|r| r.records.push(Rec::Config(window, kind, values, tick)))
 }
+#[cfg(feature = "test-support")]
+pub(crate) fn p24_wake(kind: &'static str, location: &'static std::panic::Location<'static>) {
+    static ON: OnceLock<bool> = OnceLock::new();
+    if *ON.get_or_init(|| std::env::var("RUSTUI_P24_WAKES").as_deref() == Ok("1")) {
+        let tick = fast_latency_tick();
+        record(|r| r.records.push(Rec::Wake(kind, location, tick)));
+    }
+}
 fn flush() {
     let Ok(mut records) = RECORDS.lock() else {
         return;
@@ -290,6 +300,8 @@ fn flush() {
     writeln!(&mut out, "RUSTUI_PX4_LOG {header}").ok();
     for rec in &r.records {
         let row = match rec {
+            #[cfg(feature = "test-support")]
+            Rec::Wake(kind, site, tick) => serde_json::json!({"event":"p24_wake", "kind":kind, "file":site.file(), "line":site.line(), "column":site.column(), "mach":tick}),
             Rec::Point(kind, w, draw, cb, tick) => {
                 serde_json::json!({"event":kind,"window":format!("{w:?}"),"draw":draw,"callback":cb,"mach":tick})
             }
