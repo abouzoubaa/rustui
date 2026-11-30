@@ -1,30 +1,7 @@
-use super::*;
-use gpui::{
-    MouseButton, MouseDownEvent, MouseMoveEvent, PlatformInput, ScrollDelta, ScrollEvent,
-    TouchPhase,
+use super::{
+    scripted::{self, PERIOD, ScriptedFixture},
+    *,
 };
-
-const PERIOD: Duration = Duration::from_nanos(8_333_334);
-const WARMUP_FRAMES: usize = 3;
-
-fn point(x: f32, y: f32) -> gpui::Point<gpui::Pixels> {
-    gpui::point(gpui::px(x), gpui::px(y))
-}
-
-fn drain(cx: &gpui::VisualTestContext) {
-    let executor = cx.executor();
-    for _ in 0..10_000 {
-        if !executor.tick() {
-            return;
-        }
-    }
-    panic!("work budget test never became quiescent");
-}
-
-fn tick(cx: &mut gpui::VisualTestContext, handle: gpui::AnyWindowHandle) {
-    cx.p3_budget_tick(handle);
-    drain(cx);
-}
 
 fn report(workload: &str, metric: &str, measured: u64) {
     println!("P3A {workload} {metric} {measured}");
@@ -42,80 +19,7 @@ fn scripted_work_counts(cx: &mut gpui::TestAppContext) {
         workload
     };
 
-    let editor_state = Rc::new(RefCell::new(None));
-    let editor_slot = editor_state.clone();
-    let (owner, native) = cx.update(|app| {
-        rustui::gpui_component::init(app);
-        let theme = parse_theme(include_str!("../../../../themes/macos27.json")).unwrap();
-        activate_theme(&theme, Some(AppearanceMode::Dark), app).unwrap();
-        if scene == Scene::Idle {
-            idle_fixture::watch_idle_field(app);
-        }
-        if scene == Scene::Typing {
-            app.observe_new::<rustui::gpui_component::input::EditorState>(move |_, _, cx| {
-                editor_slot.replace(Some(cx.entity()));
-            })
-            .detach();
-        }
-        assert!(gpui::fast_g5_profile_enabled());
-        let (owner, native) = mount(scene, false, None, app);
-        native.update(app, |s, _| {
-            if scene == Scene::Scroll {
-                s.motion_rows = true;
-            }
-        });
-        (owner, native)
-    });
-    let root = owner.clone();
-    let h = cx.open_window(gpui::size(gpui::px(WIDTH), gpui::px(HEIGHT)), |w, cx| {
-        rustui::gpui_component::Root::new(root, w, cx)
-    });
-    let handle = h.into();
-    cx.simulate_window_scale_factor_change(handle, 2.);
-    let mut window = gpui::VisualTestContext::from_window(handle, cx);
-    window.p3_budget_start(handle, PERIOD);
-    window.update(|w, a| {
-        w.draw(a).clear(a);
-        match scene {
-            Scene::Typing => editor_state
-                .borrow()
-                .as_ref()
-                .expect("CodeEditor created input state")
-                .update(a, |state, cx| {
-                    state.set_cursor_position(
-                        rustui::gpui_component::input::Position::new(0, 0),
-                        w,
-                        cx,
-                    );
-                }),
-            Scene::Idle => assert!(idle_fixture::focus_idle_field(w, a)),
-            Scene::Drag => {
-                w.dispatch_event(
-                    PlatformInput::MouseDown(MouseDownEvent {
-                        position: drag_position(0),
-                        button: MouseButton::Left,
-                        click_count: 1,
-                        ..Default::default()
-                    }),
-                    a,
-                );
-            }
-            Scene::Hover => {
-                w.dispatch_event(
-                    PlatformInput::MouseMove(MouseMoveEvent {
-                        position: point(400., PAD + 15.),
-                        ..Default::default()
-                    }),
-                    a,
-                );
-            }
-            _ => {}
-        }
-    });
-    drain(&window);
-    for _ in 0..WARMUP_FRAMES {
-        tick(&mut window, handle);
-    }
+    let mut fixture = ScriptedFixture::prepare(scene, cx);
     let input = real_typing::keys();
     let steps = match scene {
         Scene::Typing | Scene::Scroll => 200,
@@ -130,9 +34,9 @@ fn scripted_work_counts(cx: &mut gpui::TestAppContext) {
     let mut primitives = 0;
     let mut min_frames = u64::MAX;
     let mut max_frames = 0;
-    let mut last_frames = window.update(|w, _| w.layout_stats().frames);
+    let mut last_frames = fixture.window.update(|w, _| w.layout_stats().frames);
     let first_frames = last_frames;
-    let mut caret_visible = window.update(|w, a| audit::idle_caret(w, a));
+    let mut caret_visible = fixture.window.update(|w, a| audit::idle_caret(w, a));
     assert!(scene != Scene::Idle || caret_visible.is_some());
     let before = gpui::p2_work::snapshot();
     let before_types = (scene == Scene::Idle).then(gpui::p2_work::rendered_types);
@@ -151,41 +55,9 @@ fn scripted_work_counts(cx: &mut gpui::TestAppContext) {
     };
     for index in 0..steps + usize::from(extra) {
         cx.executor().advance_clock(operation_interval);
-        window.update(|w, a| match scene {
-            Scene::Typing => assert!(real_typing::send(input[index], index, w, a), "key {index}"),
-            Scene::Idle => {}
-            Scene::Scroll => {
-                w.dispatch_event(
-                    PlatformInput::Scroll(ScrollEvent {
-                        position: point(300., 200.),
-                        delta: ScrollDelta::Pixels(point(0., -2.)),
-                        touch_phase: TouchPhase::Moved,
-                        ..Default::default()
-                    }),
-                    a,
-                );
-            }
-            Scene::Drag => {
-                w.dispatch_event(
-                    PlatformInput::MouseMove(MouseMoveEvent {
-                        position: drag_position(0)
-                            + point(2. * (index + 1) as f32, (index + 1) as f32),
-                        pressed_button: Some(MouseButton::Left),
-                        ..Default::default()
-                    }),
-                    a,
-                );
-            }
-            _ => {
-                assert!(step(scene, index + 1, &native, w, a));
-            }
-        });
-        drain(&window);
-        tick(&mut window, handle);
-        if scene == Scene::Typing {
-            tick(&mut window, handle);
-        }
-        window.update(|w, a| {
+        fixture.dispatch(scene, index, input.get(index).copied());
+        fixture.finish_frame(scene);
+        fixture.window.update(|w, a| {
             let frames = w.layout_stats().frames;
             let built = frames - last_frames;
             min_frames = min_frames.min(built);
@@ -204,20 +76,7 @@ fn scripted_work_counts(cx: &mut gpui::TestAppContext) {
                         .expect("drag card in built scene");
                     card.bounds.origin.x.0 / w.scale_factor() - (PAD + 80.)
                 } else {
-                    scene_data
-                        .quads
-                        .iter()
-                        .find_map(|q| {
-                            let y = q.bounds.origin.y.0 / w.scale_factor();
-                            if !(PAD..HEIGHT - PAD - 24.).contains(&y) {
-                                return None;
-                            }
-                            let rgb = q.background.as_solid()?;
-                            let row = (0..64)
-                                .find(|&row| rgb == gpui::rgb(motion::row_color(row)).into())?;
-                            Some(PAD + 24. * row as f32 - y)
-                        })
-                        .expect("scroll row in built scene")
+                    scripted::scroll_position(w)
                 };
                 backwards += u64::from(position < last_position);
                 assert_eq!(position, 2. * (index + 1) as f32, "{label} step {index}");
@@ -236,9 +95,9 @@ fn scripted_work_counts(cx: &mut gpui::TestAppContext) {
     report(&label, "steps", steps as u64);
     match scene {
         Scene::Typing => {
-            window.update(|_, a| {
+            fixture.window.update(|_, a| {
                 assert!(
-                    owner.read(a).component().source == expected_text.unwrap(),
+                    fixture.owner.read(a).component().source == expected_text.unwrap(),
                     "editor text diverged from the scripted edit sequence",
                 );
             });

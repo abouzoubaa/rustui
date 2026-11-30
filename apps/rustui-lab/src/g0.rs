@@ -23,14 +23,22 @@ mod audit;
 #[cfg(all(test, feature = "p2-counters"))]
 mod budgets;
 mod cpu;
+#[cfg(feature = "headless-bench")]
+mod headless;
+#[cfg(feature = "headless-bench")]
+pub use headless::run as run_headless_benchmark;
 mod idle_fixture;
 mod motion;
 mod real_typing;
+#[cfg(any(feature = "headless-bench", all(test, feature = "p2-counters")))]
+mod scripted;
 
 const WIDTH: f32 = 1200.0;
 const HEIGHT: f32 = 800.0;
 const PAD: f32 = 32.0;
 const INITIAL_LOG_LINES: usize = 1000;
+#[cfg(any(feature = "p2-counters", feature = "headless-bench"))]
+const PROFILE_SCROLL_LINES: usize = 5_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scene {
@@ -180,7 +188,7 @@ impl NativeSurface {
         let initial_lines = INITIAL_LOG_LINES;
         #[cfg(feature = "p2-counters")]
         let initial_lines = if audit::enabled() && scene == Scene::Scroll {
-            5_000
+            PROFILE_SCROLL_LINES
         } else {
             initial_lines
         };
@@ -190,9 +198,7 @@ impl NativeSurface {
             scroll_appearance: None,
             scroll_revision: 0,
             lines: if matches!(scene, Scene::Log | Scene::Scroll) {
-                (0..initial_lines)
-                    .map(|i| format!("{i:06}  G0 log record").into())
-                    .collect()
+                Self::initial_lines(initial_lines)
             } else {
                 Vec::new()
             },
@@ -202,6 +208,11 @@ impl NativeSurface {
             dragging: false,
             moves: 0,
         }
+    }
+    fn initial_lines(count: usize) -> Vec<gpui::SharedString> {
+        (0..count)
+            .map(|i| format!("{i:06}  G0 log record").into())
+            .collect()
     }
     fn append(&mut self, cx: &mut Context<Self>) {
         self.lines

@@ -86,6 +86,12 @@ pub use rustui_macros::{HStack, VStack, component};
 
 pub use components::data::collection::{Collection, CollectionItem};
 
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn headless_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    gpui_platform::current_platform(true).text_system()
+}
+
 #[cfg(test)]
 #[path = "components/overlay/focus_recovery_tests.rs"]
 mod overlay_focus_recovery_tests;
