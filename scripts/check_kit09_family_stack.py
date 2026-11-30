@@ -100,12 +100,18 @@ FAMILY_ORDER = (
 
 
 FAMILY_PROOF_CRATE = ROOT / "scripts/kit08_family_proofs"
+FIXTURE_INPUTS = ROOT / "scripts/kit09_family_fixture"
+FIXTURE_LOCK = FIXTURE_INPUTS / "Cargo.lock"
 
 
 def candidate_build_key() -> str:
     """Key fixture artifacts by every input that shapes the temporary workspace."""
     inputs = [
         DEFAULT_MANIFEST,
+        FIXTURE_LOCK,
+        FIXTURE_INPUTS / "Cargo.toml",
+        FIXTURE_INPUTS / "pins.toml",
+        ROOT / "crates/rustui-gpui-component/Cargo.toml",
         ROOT / "scripts/check_kit09_family_stack.py",
         ROOT / "scripts/check_kit09_core_stack.py",
         ROOT / "scripts/fixture_target_dir.py",
@@ -186,6 +192,57 @@ def fixture_workspace_path(shared_target_dir: Path) -> Path:
     return path
 
 
+def validate_resolved_packages(lock: Path, metadata: dict[str, Any], workspace: Path) -> int:
+    def identity(package: dict[str, Any]) -> tuple[str, str, str]:
+        return package["name"], package["version"], package.get("source") or "fixture path"
+
+    expected = {
+        identity(package)
+        for package in tomllib.loads(lock.read_text(encoding="utf-8"))["package"]
+    }
+    observed = set()
+    for package in metadata["packages"]:
+        key = identity(package)
+        if key in observed:
+            raise FixtureError(f"duplicate resolved fixture package: {key}")
+        if package["source"] is None:
+            name, version, _ = key
+            special = {
+                "a2-4a-modal-proof": "family-proofs",
+                "kit09-fixture-pins": "resolution-pins",
+                "util_macros": "util_macros",
+            }
+            path = special.get(name, f"sources/{name}-{version}")
+            manifest = (workspace / path / "Cargo.toml").resolve()
+            if Path(package["manifest_path"]).resolve() != manifest:
+                raise FixtureError(f"resolved fixture path for {name} {version} differs from {manifest}")
+        observed.add(key)
+
+    if expected != observed:
+        details = [
+            f"{label}: {name} {version} ({source})"
+            for label, entries in (
+                ("missing from resolution", expected - observed),
+                ("unexpected resolution", observed - expected),
+            )
+            for name, version, source in sorted(entries)
+        ]
+        raise FixtureError("fixture resolution differs from the committed Cargo.lock:\n" + "\n".join(details))
+    return len(observed)
+
+
+def check_fixture_resolution(workspace: Path, offline: bool) -> None:
+    command = ["rustup", "run", "1.98.0", "cargo", "metadata", "--locked",
+               "--format-version", "1", "--all-features"]
+    if offline:
+        command.append("--offline")
+    result = subprocess.run(command, cwd=workspace, capture_output=True, text=True)
+    if result.returncode:
+        raise FixtureError("cannot resolve the committed fixture Cargo.lock:\n" + result.stderr)
+    count = validate_resolved_packages(FIXTURE_LOCK, json.loads(result.stdout), workspace)
+    print(f"locked fixture resolution: {count} packages match name, version and source", flush=True)
+
+
 def compile_candidate_workspace(
     stage: Path,
     target_sources: dict[str, tuple[str, str]],
@@ -221,12 +278,12 @@ def compile_candidate_workspace(
         source_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(stage / patch_target, source_path)
 
-    if "--proof-a3-4h" in sys.argv[1:]:
-        align_fixture_tree_sitter(workspace)
+    # Keep the same graph for compile-only and every proof selection.
+    align_fixture_tree_sitter(workspace)
 
     members = [
         f'"sources/{name}-{source_by_name[name]["version"]}"'
-        for name in ("gpui-base", "gpui-component")
+        for name in ("gpui-base", "gpui-component", "gpui-pre", "gpui-pre-macos")
     ]
     proof_all = "--proof-a3-4a" in sys.argv[1:]
     proof_calendar = "--proof-calendar" in sys.argv[1:]
@@ -243,48 +300,40 @@ def compile_candidate_workspace(
     proof_calendar = proof_calendar or proof_a3_4e
     proof_placeholder = proof_placeholder or proof_a3_4f
     proof_toolbar = proof_toolbar or proof_a3_4g
-    if proof_a3_4i:
-        members.append(f'"sources/gpui-pre-macos-{source_by_name["gpui-pre-macos"]["version"]}"')
-    if "--proof-grid-a11y" in sys.argv[1:] or proof_all or proof_a3_4c:
-        gpui_pre = sources_root / f'gpui-pre-{source_by_name["gpui-pre"]["version"]}'
-        with (gpui_pre / "Cargo.toml").open("a", encoding="utf-8") as cargo_toml:
-            cargo_toml.write("\n[dev-dependencies]\nutil_macros = { path = \"../../util_macros\" }\n")
-        util_macros = workspace / "util_macros"
-        (util_macros / "src").mkdir(parents=True, exist_ok=True)
-        (util_macros / "Cargo.toml").write_text(
-            "[package]\nname = \"util_macros\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[lib]\nproc-macro = true\n",
-            encoding="utf-8",
-        )
-        (util_macros / "src/lib.rs").write_text(
-            "use proc_macro::TokenStream;\n#[proc_macro_attribute]\npub fn perf(_: TokenStream, item: TokenStream) -> TokenStream { item }\n",
-            encoding="utf-8",
-        )
-        (workspace / "assets/fonts/ibm-plex-sans").mkdir(parents=True, exist_ok=True)
-        (workspace / "assets/fonts/lilex").mkdir(parents=True, exist_ok=True)
-        (workspace / "assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf").write_bytes(b"")
-        (workspace / "assets/fonts/lilex/Lilex-Regular.ttf").write_bytes(b"")
-        members.append(f'"sources/gpui-pre-{source_by_name["gpui-pre"]["version"]}"')
-        members.append('"util_macros"')
-    if proof_all or proof_calendar or proof_placeholder or proof_toolbar or proof_a3_4b or proof_a3_4c or proof_a3_4d:
-        proof_dir = workspace / "family-proofs"
-        shutil.copytree(FAMILY_PROOF_CRATE / "tests", proof_dir / "tests")
-        (proof_dir / "Cargo.toml").write_text(
-            "[package]\nname = \"a2-4a-modal-proof\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n"
-            "[dependencies]\n"
-            f"gpui = {{ package = \"gpui-pre\", path = \"../sources/gpui-pre-{source_by_name['gpui-pre']['version']}\", default-features = false, features = [\"test-support\"] }}\n"
-            f"gpui-base = {{ path = \"../sources/gpui-base-{source_by_name['gpui-base']['version']}\", default-features = false }}\n"
-            f"gpui-component = {{ path = \"../sources/gpui-component-{source_by_name['gpui-component']['version']}\", default-features = false, features = [\"test-support\"] }}\n"
-            "chrono = \"0.4\"\nserde_json = \"1\"\n",
-            encoding="utf-8",
-        )
-        members.append('"family-proofs"')
+    gpui_pre = sources_root / f'gpui-pre-{source_by_name["gpui-pre"]["version"]}'
+    with (gpui_pre / "Cargo.toml").open("a", encoding="utf-8") as cargo_toml:
+        cargo_toml.write("\n[dev-dependencies]\nutil_macros = { path = \"../../util_macros\" }\n")
+    util_macros = workspace / "util_macros"
+    (util_macros / "src").mkdir(parents=True, exist_ok=True)
+    (util_macros / "Cargo.toml").write_text(
+        "[package]\nname = \"util_macros\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[lib]\nproc-macro = true\n",
+        encoding="utf-8",
+    )
+    (util_macros / "src/lib.rs").write_text(
+        "use proc_macro::TokenStream;\n#[proc_macro_attribute]\npub fn perf(_: TokenStream, item: TokenStream) -> TokenStream { item }\n",
+        encoding="utf-8",
+    )
+    (workspace / "assets/fonts/ibm-plex-sans").mkdir(parents=True, exist_ok=True)
+    (workspace / "assets/fonts/lilex").mkdir(parents=True, exist_ok=True)
+    (workspace / "assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf").write_bytes(b"")
+    (workspace / "assets/fonts/lilex/Lilex-Regular.ttf").write_bytes(b"")
+    members.extend(['"util_macros"', '"family-proofs"', '"resolution-pins"'])
+    proof_dir = workspace / "family-proofs"
+    shutil.copytree(FAMILY_PROOF_CRATE / "tests", proof_dir / "tests")
+    shutil.copyfile(FIXTURE_INPUTS / "Cargo.toml", proof_dir / "Cargo.toml")
+    # A proof's macro selects its import path from its manifest. Keep optional
+    # resolution constraints out of that manifest so the compiled proof uses GPUI Pre.
+    pins = workspace / "resolution-pins"
+    pins.mkdir()
+    shutil.copyfile(FIXTURE_INPUTS / "pins.toml", pins / "Cargo.toml")
+    (pins / "lib.rs").write_text("", encoding="utf-8")
     patch_entries = [
-        f'"{name}" = {{ path = "sources/{name}-{source["version"]}" }}'
+        f'"{name}" = {{ path = "sources/{name}-{source["version"]}", version = "={source["version"]}" }}'
         for name, source in sorted(source_by_name.items())
     ]
     cargo_toml = (
         "[workspace]\nresolver = \"2\"\nmembers = ["
-        + ", ".join(members + [f'"sources/gpui-pre-{source_by_name["gpui-pre"]["version"]}"'])
+        + ", ".join(members)
         + "]\n\n[patch.crates-io]\n"
         + "\n".join(patch_entries)
         + "\n"
@@ -325,6 +374,15 @@ def compile_candidate_workspace(
             test_asset = workspace / relative
             test_asset.parent.mkdir(parents=True, exist_ok=True)
             test_asset.write_text(content, encoding="utf-8")
+    if "--write-fixture-lock" in sys.argv[1:]:
+        subprocess.run(
+            ["rustup", "run", "1.98.0", "cargo", "generate-lockfile"],
+            cwd=workspace,
+            check=True,
+        )
+        shutil.copyfile(workspace / "Cargo.lock", FIXTURE_LOCK)
+        return []
+    shutil.copyfile(FIXTURE_LOCK, workspace / "Cargo.lock")
     shared_target_dir = Path(
         os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target/headstart"))
     ).resolve()
@@ -332,8 +390,9 @@ def compile_candidate_workspace(
     target_dir.mkdir(parents=True, exist_ok=True)
     print(f"fixture CARGO_TARGET_DIR={target_dir}")
     normalize_fixture_mtimes(workspace)
-    command = ["rustup", "run", "1.98.0", "cargo", "check"]
+    command = ["rustup", "run", "1.98.0", "cargo", "check", "--locked"]
     offline = "--compile-online" not in sys.argv[1:]
+    check_fixture_resolution(workspace, offline)
     if offline:
         command.append("--offline")
     command.extend(["-p", "gpui-base", "-p", "gpui-component"])
@@ -549,7 +608,7 @@ def compile_candidate_workspace(
         )
     outcomes: list[tuple[str, int, str]] = []
     for test_name, package, label, integration_test in proofs:
-        proof_command = ["rustup", "run", "1.98.0", "cargo", "test"]
+        proof_command = ["rustup", "run", "1.98.0", "cargo", "test", "--locked"]
         if offline:
             proof_command.append("--offline")
         if integration_test is not None:
@@ -606,7 +665,7 @@ def run(write_manifest: bool = False) -> dict:
         fixture,
         hashlib.sha256(DEFAULT_MANIFEST.read_bytes()).hexdigest(),
         patch_order=CORE_ORDER + FAMILY_ORDER,
-        after_apply=(run_compile_and_proofs if "--compile" in sys.argv[1:] or "--compile-online" in sys.argv[1:] else None),
+        after_apply=(run_compile_and_proofs if any(flag in sys.argv[1:] for flag in ("--compile", "--compile-online", "--write-fixture-lock")) else None),
     )
     result["fixture"] = {
         "archives_verified": archive_count,

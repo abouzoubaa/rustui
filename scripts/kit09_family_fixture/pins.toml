@@ -1,0 +1,23 @@
+[package]
+name = "kit09-fixture-pins"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+# Constrain resolution without introducing any dependencies in the proof binaries.
+gpui-component-macros = { version = "=0.9.1", optional = true }
+gpui-kit = { version = "=0.9.1", default-features = false, optional = true }
+gpui-kit-assets = { version = "=0.9.1", optional = true }
+gpui-fast = { version = "=0.1.14", default-features = false, optional = true }
+gpui-fast-apple = { version = "=0.1.14", default-features = false, optional = true }
+gpui-fast-linux = { version = "=0.1.14", default-features = false, optional = true }
+gpui-fast-macos = { version = "=0.1.14", default-features = false, optional = true }
+gpui-fast-macros = { version = "=0.1.14", optional = true }
+gpui-fast-platform = { version = "=0.1.14", default-features = false, optional = true }
+gpui-fast-web = { version = "=0.1.14", default-features = false, optional = true }
+gpui-fast-wgpu = { version = "=0.1.14", default-features = false, optional = true }
+gpui-fast-windows = { version = "=0.1.14", default-features = false, optional = true }
