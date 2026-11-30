@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report missed refreshes, displayed position steps and process costs per built frame for the drag and scroll benchmark.
+
 - Decide paired motion benchmarks on retired instructions per input, with cycles, energy and CPU time reported alongside.
 
 - Compare performance in interleaved 20-second blocks, with at least eight qualified pairs and a neutral identical-binary control.

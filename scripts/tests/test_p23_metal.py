@@ -27,8 +27,26 @@ class P23MetalTest(unittest.TestCase):
                                callback_mach=1_100_000_000, callback_host=1.1))
         result = metal_motion(events, struct.pack(f"<{len(words)}Q", *words), "scroll")
         self.assertEqual((result["presented"],result["changed"],result["unshown"],result["one_refresh"]), (3,2,1,1))
+        self.assertEqual(result["missed_refreshes"], 0)
+        self.assertEqual(result["screen_step_px"]["p95"], 4)
+        self.assertEqual(result["single_step_pct"], 0)
+        sampled = metal_motion(events, struct.pack(f"<{len(words)}Q", *words), "scroll", include_samples=True)
+        self.assertEqual(sampled.pop("samples")["screen_step_px"], [0, 4])
+        self.assertEqual(sampled, result)
         self.assertAlmostEqual(result["motion_ms"]["p95"], 1000/120)
         self.assertAlmostEqual(result["input_to_metal_ms"]["p95"], (1.010+1/120-1.003)*1000)
+
+        events[-4]["presented_host"] += 2 / 120   # drawable 4 is now three refreshes after 1
+        late = metal_motion(events, struct.pack(f"<{len(words)}Q", *words), "scroll")
+        self.assertEqual((late["missed_refreshes"], late["one_refresh"]), (2, 0))
+
+        # A released, unused drawable can emit a zero-time callback without a commit.
+        events.extend([dict(event="released", reason="unused", drawable=99, window="w"),
+                       dict(event="displayed", presented_host=0., drawable=99, window="w")])
+        self.assertEqual(metal_motion(events, struct.pack(f"<{len(words)}Q", *words), "scroll"), late)
+        events[-1]["presented_host"] = 1.011
+        with self.assertRaisesRegex(ValueError, "without a matching commit"):
+            metal_motion(events, struct.pack(f"<{len(words)}Q", *words), "scroll")
 
     def test_card_turn_and_invalid_geometry(self):
         for n in (0,1,239,240,241,479,480,7199,7200):

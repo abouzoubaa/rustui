@@ -4,7 +4,108 @@ The [P2-3b load study](#p2-3b--isolate-screen-recording-from-the-cpu-comparison)
 
 The candidate is `GPUI_FAST_REFRESH_SLOT_COALESCE=1`. A uses shipping coalescing, B enables the candidate, and C disables coalescing through the diagnostic-only motion control. All three use the G5 profile, synchronized display, damage off and buffered logging.
 
-**Decision: keep the candidate opt-in.** The identical-binary control missed the instruction repeatability gate. Drag and scroll have no qualifying candidate comparison.
+## Final bounded comparison, 30 November 2026
+
+**Recommendation for the owner — KEEP OPT-IN.** Refresh-slot coalescing reached 98.56% one-refresh intervals in the five load-qualified drag pairs and 99.62% in the single scroll pair. The scroll pair also took 6.93 ms longer from input to presentation at the median and used 36.30% more process energy per second, exceeding the drag control’s observed energy spread of 13.96 percentage points. Drag’s median changed by +0.23 ms and its p95 fell by 4.22 ms. The control and both workloads fell short of eight qualified slots. These observations support further use behind the switch only. They do not establish a repeatable resource or latency result.
+
+### Did frame counts explain the earlier drag control?
+
+Only weakly. Among the ten load-qualified blocks from the preceding control, frame count accounted for 1.4% of the variation in total retired instructions in a simple linear fit (Pearson r = +0.120). Across all 34 blocks, including rejected pairs, the association reversed (r = −0.361, R² = 13.0%). In qualified slot 4, both labels delivered all 2,400 moves. B built seven more frames (2,043 → 2,050), yet instructions per second fell from 407.91 to 364.23 million. Instructions per build fell from 3.993 to 3.553 million. CPU time, cycles, energy per build, admission deferrals and presentation counts also varied.
+
+All counts below use the recorded 20-second window. Delivered moves join to the native input ledger. The Cocoa count is the tagged native event callback count. Frame requests and deferred builds are separate scheduler events. Every block recorded zero rendering display-link callbacks and zero immediate-hold expiry markers. General timer and OS wakeups were unmeasured. Process counters include the in-process input driver, which spins for the last 1.5 ms before each scheduled post (`apps/latency-ref/p2_motion_driver.h`). The counters cannot apportion the remaining variation between driver and renderer.
+
+<details>
+<summary>All 34 saved A/A timed drag blocks, including attempts rejected on load</summary>
+
+Slot/try/label identifies the original capture. “Qualified” applies to the complete pair. M = million. Energy is process-attributed.
+
+| Slot/try/label | Qualified | Moves / Cocoa callbacks | Built / presented | Requests / deferred | M instr/build | M cycles/build | CPU ms/build | mJ/build | M instr/s | M cycles/s | CPU s/s | J/s |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 01/1/A | no | 2399 / 2399 | 2065 / 2060 | 2399 / 1983 | 3.785 | 4.093 | 2.730 | 0.4738 | 390.80 | 422.60 | 0.2819 | 0.04892 |
+| 01/1/B | no | 2399 / 2399 | 2074 / 2068 | 2399 / 1984 | 3.795 | 4.081 | 2.687 | 0.5023 | 393.49 | 423.21 | 0.2787 | 0.05209 |
+| 01/2/A | yes | 2400 / 2400 | 2034 / 2028 | 2399 / 2010 | 3.921 | 4.198 | 2.763 | 0.5207 | 398.72 | 426.89 | 0.2810 | 0.05296 |
+| 01/2/B | yes | 2400 / 2400 | 2054 / 2049 | 2400 / 2014 | 3.591 | 4.017 | 2.676 | 0.4883 | 368.82 | 412.51 | 0.2749 | 0.05015 |
+| 02/1/A | no | 2400 / 2400 | 2045 / 2039 | 2400 / 1994 | 3.552 | 3.908 | 2.650 | 0.4697 | 363.14 | 399.61 | 0.2710 | 0.04802 |
+| 02/1/B | no | 2400 / 2400 | 2061 / 2055 | 2400 / 2002 | 3.478 | 3.901 | 2.644 | 0.4491 | 358.37 | 401.95 | 0.2725 | 0.04628 |
+| 02/2/A | no | 2400 / 2400 | 2038 / 2033 | 2400 / 2021 | 3.894 | 4.152 | 2.760 | 0.5103 | 396.84 | 423.08 | 0.2812 | 0.05200 |
+| 02/2/B | no | 2399 / 2399 | 2073 / 2067 | 2399 / 1994 | 3.903 | 3.995 | 2.476 | 0.7298 | 404.52 | 414.05 | 0.2566 | 0.07565 |
+| 03/1/A | yes | 2400 / 2400 | 2051 / 2046 | 2400 / 2049 | 3.966 | 4.224 | 2.805 | 0.5177 | 406.71 | 433.14 | 0.2876 | 0.05309 |
+| 03/1/B | yes | 2400 / 2400 | 2042 / 2037 | 2400 / 2044 | 3.884 | 4.225 | 2.807 | 0.4986 | 396.60 | 431.34 | 0.2865 | 0.05091 |
+| 04/1/A | yes | 2400 / 2400 | 2043 / 2038 | 2399 / 2006 | 3.993 | 4.221 | 2.826 | 0.5230 | 407.91 | 431.14 | 0.2886 | 0.05342 |
+| 04/1/B | yes | 2400 / 2400 | 2050 / 2044 | 2400 / 2019 | 3.553 | 3.918 | 2.660 | 0.4560 | 364.23 | 401.64 | 0.2726 | 0.04674 |
+| 05/1/A | no | 2399 / 2399 | 2051 / 2045 | 2399 / 2004 | 3.917 | 4.197 | 2.760 | 0.5200 | 401.74 | 430.39 | 0.2831 | 0.05333 |
+| 05/1/B | no | 2399 / 2399 | 2053 / 2048 | 2399 / 1994 | 3.779 | 4.122 | 2.752 | 0.4849 | 387.91 | 423.15 | 0.2825 | 0.04978 |
+| 05/2/A | yes | 2399 / 2399 | 2051 / 2046 | 2399 / 2002 | 3.925 | 4.183 | 2.770 | 0.5035 | 402.49 | 428.97 | 0.2840 | 0.05164 |
+| 05/2/B | yes | 2399 / 2399 | 2062 / 2056 | 2399 / 2001 | 3.640 | 4.058 | 2.665 | 0.4674 | 375.25 | 418.36 | 0.2748 | 0.04819 |
+| 06/1/A | no | 2400 / 2400 | 2074 / 2068 | 2399 / 2006 | 3.959 | 4.115 | 2.700 | 0.5281 | 410.58 | 426.70 | 0.2799 | 0.05476 |
+| 06/1/B | no | 2400 / 2400 | 2030 / 2025 | 2400 / 2090 | 4.005 | 4.376 | 2.887 | 0.4995 | 406.55 | 444.16 | 0.2931 | 0.05070 |
+| 06/2/A | no | 2400 / 2400 | 2082 / 2076 | 2400 / 1977 | 3.451 | 3.785 | 2.375 | 0.6100 | 359.22 | 394.05 | 0.2473 | 0.06350 |
+| 06/2/B | no | 2400 / 2400 | 2039 / 2034 | 2400 / 2069 | 4.271 | 4.445 | 2.893 | 0.5325 | 435.40 | 453.15 | 0.2949 | 0.05429 |
+| 07/1/A | yes | 2400 / 2400 | 2041 / 2036 | 2400 / 1994 | 3.616 | 4.098 | 2.748 | 0.4637 | 369.02 | 418.18 | 0.2804 | 0.04732 |
+| 07/1/B | yes | 2400 / 2400 | 2110 / 2105 | 2400 / 2006 | 3.813 | 4.032 | 2.628 | 0.4740 | 402.25 | 425.35 | 0.2772 | 0.05001 |
+| 08/1/A | no | 2399 / 2399 | 2048 / 2042 | 2399 / 1989 | 3.696 | 4.153 | 2.773 | 0.4408 | 378.50 | 425.26 | 0.2839 | 0.04513 |
+| 08/1/B | no | 2400 / 2400 | 2035 / 2030 | 2400 / 2058 | 4.069 | 4.386 | 2.889 | 0.5038 | 414.02 | 446.32 | 0.2939 | 0.05126 |
+| 08/2/A | no | 2400 / 2400 | 2056 / 2050 | 2400 / 1998 | 3.979 | 4.196 | 2.828 | 0.5076 | 408.99 | 431.32 | 0.2907 | 0.05218 |
+| 08/2/B | no | 2400 / 2400 | 2100 / 2094 | 2400 / 1940 | 3.472 | 3.836 | 2.474 | 0.4730 | 364.51 | 402.82 | 0.2598 | 0.04967 |
+| 09/1/A | no | 2400 / 2400 | 2044 / 2039 | 2400 / 2033 | 4.199 | 4.480 | 2.919 | 0.5150 | 429.16 | 457.90 | 0.2984 | 0.05264 |
+| 09/1/B | no | 2399 / 2399 | 2059 / 2053 | 2399 / 2000 | 3.564 | 4.094 | 2.690 | 0.4537 | 366.91 | 421.44 | 0.2769 | 0.04671 |
+| 09/2/A | no | 2399 / 2399 | 2029 / 2024 | 2399 / 2023 | 3.623 | 4.095 | 2.732 | 0.4379 | 367.60 | 415.43 | 0.2772 | 0.04443 |
+| 09/2/B | no | 2400 / 2400 | 2053 / 2048 | 2399 / 2001 | 4.028 | 4.250 | 2.810 | 0.5103 | 413.42 | 436.24 | 0.2885 | 0.05238 |
+| 10/1/A | no | 2400 / 2400 | 2001 / 1996 | 2400 / 2061 | 4.256 | 4.463 | 2.921 | 0.5294 | 425.83 | 446.47 | 0.2922 | 0.05297 |
+| 10/1/B | no | 2399 / 2399 | 2117 / 2112 | 2399 / 2017 | 3.437 | 3.769 | 2.459 | 0.4519 | 363.76 | 398.99 | 0.2603 | 0.04784 |
+| 10/2/A | no | 2400 / 2400 | 2043 / 2038 | 2400 / 2070 | 3.752 | 4.152 | 2.764 | 0.4642 | 383.31 | 424.15 | 0.2824 | 0.04742 |
+| 10/2/B | no | 2399 / 2399 | 2044 / 2038 | 2399 / 1994 | 3.882 | 4.174 | 2.795 | 0.4897 | 396.69 | 426.62 | 0.2857 | 0.05004 |
+
+</details>
+
+### Final control and comparison windows
+
+One identical-binary drag control and one comparison each for regular drag and scroll used the same frozen Lab executable and helper, synchronized Metal presentations, 2× scale and 2,400 scheduled native moves per 20-second block. Screen recording was off. The ten slots alternated AB and BA. Rejected slots had at most one retry at the end. Qualification required background at or below 30% of one core in each block and an absolute difference at or below five percentage points. Top processes and thermal readings are in the per-arm artifacts.
+
+| Series | Qualified slots | Qualified / planned | Rejected attempts |
+|---|---|---:|---|
+| Identical drag A/A | 2, 3, 7, 9 | 4/10 | 14 on load |
+| Drag A/B | 1, 4, 6, 8, 9 | 5/10 | 14 on load, 1 incomplete |
+| Scroll A/B | 1 | 1/10 | 19 on load |
+
+The four qualified control changes in instructions per posted move were −16.63%, +1.96%, −6.10% and −11.15%. The A/A verdict is **INCONCLUSIVE**. This final bounded attempt includes the requested A/B observations as descriptive results only. Drag slot 6’s initial B block encountered a Metal callback with zero presentation time for a drawable explicitly released unused. No load record or matching arm was available. Its scheduled retry qualified. The reader now ignores that unsubmitted drawable and still rejects an unmatched positive presentation time.
+
+The tables pool only load-qualified slots. Counts and rates use their full time or frame denominators. Percentiles pool the individual observations from those slots. “A/A spread” gives the smallest and largest within-pair change from the four control pairs. The first two tables use relative percentages. Smoothness uses differences in the stated units. The width of a spread is its maximum minus its minimum.
+
+### Efficiency per built frame
+
+| Metric | Identical drag A → A | A/A spread | Drag A → B | Scroll A → B |
+|---|---:|---:|---:|---:|
+| Retired instructions (millions/build) | 4.062 → 3.746 | -16.59 to +1.56% | 3.867 → 3.254 | 6.619 → 5.851 |
+| Process CPU (ms/build) | 2.800 → 2.736 | -9.43 to +6.71% | 2.757 → 2.466 | 3.072 → 2.150 |
+
+### Total process resource use at 120 inputs/s
+
+| Metric | Identical drag A → A | A/A spread | Drag A → B | Scroll A → B |
+|---|---:|---:|---:|---:|
+| CPU (s/s) | 0.2881 → 0.2803 | -9.48 to +3.85% | 0.2840 → 0.2917 | 0.3189 → 0.2566 |
+| Energy (J/s) | 0.05351 → 0.04869 | -18.36 to -4.40% | 0.05091 → 0.04609 | 0.13074 → 0.17820 |
+| Retired instructions (millions/s) | 417.94 → 383.76 | -16.63 to +1.96% | 398.42 → 384.87 | 687.10 → 698.27 |
+
+Drag used fewer instructions per built frame while building about 15 more frames/s. Its median paired change in total CPU s/s was +1.23% (range −1.71% to +9.82%), and energy/s changed by −7.76% (−17.92% to −2.15%). In the single scroll pair total CPU s/s fell 19.53%, energy/s rose 36.30%, and instructions/s rose 1.63%. The empirical A/A widths for CPU s/s and energy/s were respectively 13.33 and 13.96 points.
+
+### Smoothness from Metal presentation time
+
+| Metric | Identical drag A → A | A/A spread | Drag A → B | Scroll A → B |
+|---|---:|---:|---:|---:|
+| One-refresh share of changed intervals (%) | 83.50 → 82.96 | -2.91 to +0.50 | 83.72 → 98.56 | 84.54 → 99.62 |
+| Missed refresh slots per 20 s block (mean) | 341.75 → 350.75 | -13.00 to +55.00 | 338.60 → 34.60 | 320.00 → 10.00 |
+| Changed-position interval p95 (ms) | 16.67 → 16.67 | 0.00 to 0.00 | 16.67 → 8.33 | 16.67 → 8.33 |
+| Presented position step p95 (device px) | 13.42 → 13.42 | 0.00 to 0.00 | 13.42 → 6.71 | 4.00 → 2.00 |
+| Presented transitions advancing one input (%) | 83.94 → 83.18 | -3.34 to +0.50 | 84.00 → 98.54 | 84.73 → 99.58 |
+| Input → present median (ms) | 28.26 → 31.04 | -0.03 to +5.83 | 27.18 → 27.41 | 27.53 → 34.46 |
+| Input → present p95 (ms) | 34.74 → 37.92 | -2.31 to +5.64 | 34.81 → 30.59 | 35.92 → 34.52 |
+| Frames built/s | 102.89 → 102.45 | -2.80 to +0.70 | 103.02 → 118.26 | 103.80 → 119.35 |
+| Frames presented/s | 102.62 → 102.16 | -2.75 to +0.65 | 102.76 → 117.97 | 103.55 → 119.05 |
+
+Each shown position comes from the geometry in a committed draw joined to its positive Metal presentation timestamp. Latency starts at the native input post for the position shown. Motion intervals span consecutive changes in shown position. Missed slots are the sum of rounded 120 Hz intervals minus one per gap, floored at zero, between the first and last change in each block. Step distances are measured between all consecutive presented positions, including repeats. The 2× drag script moves diagonally and the scroll script advances two device pixels per input.
+
+The earlier independent screen oracle had zero failures in 25,750 images across both arms and workloads. It used an earlier executable. The final blocks checked submitted geometry and presentation order. Pixel correctness on this exact executable remains unverified. Local raw captures, per-pair qualifications and the frozen binary hashes are under `target/headstart/p2-3b/final-bounded/captures/`.
 
 ## Retired instructions per operation, 29 November 2026
 
