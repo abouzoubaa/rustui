@@ -1,0 +1,100 @@
+# P3a scripted workload budgets. Counts are totals unless a metric names min/max.
+[typing]
+# G5-3d · exact across 200 realistic keys
+frames = 223
+# G5-3d · exact minimum scene builds for one key
+frame_min = 1
+# G5-3d · exact maximum scene builds for one key
+frame_max = 3
+# G5-L6 · exact distinct view renders summed over built frames
+views = 452
+# G5-L6 · exact uncached layout bounds summed over built frames
+layout_nodes = 4048
+# G5-L6 · exact Taffy leaves computed
+layout_leaves = 2
+# G5-L6 · exact dirty nodes before layout solving
+layout_dirty = 8
+# G5-L6 · exact element prepaint calls
+prepaints = 6764
+# G5-L9 · exact full injection queries after warmup
+injections_full = 0
+# G5-L3 · exact full-document highlight passes after warmup
+highlight_full = 0
+# P3a · measured allocation baseline for 200 keys, toleranced +15%
+allocations = 379800
+# P3a · measured requested bytes for 200 keys, toleranced +15%
+allocated_bytes = 731829289
+
+[idle]
+# P2-4 · exact across 20 visible caret transitions
+frames = 20
+# P2-4 · exact minimum scene builds per blink
+frame_min = 1
+# P2-4 · exact maximum scene builds per blink
+frame_max = 1
+# P2-0 · exact caret input plus host render passes
+views = 40
+
+[hover]
+# P2-0 · exact Lab list row builds across 100 hover changes
+rows = 2700
+
+[scroll_off]
+# P2-2 · exact frames across 200 scroll steps with refresh-slot coalescing off
+frames = 200
+# P2-2 · exact minimum frames per step with refresh-slot coalescing off
+frame_min = 1
+# P2-2 · exact maximum frames per step with refresh-slot coalescing off
+frame_max = 1
+# P2-2 · exact primitive total with refresh-slot coalescing off
+primitives = 6716
+# P2-2 · exact maximum primitives per built frame with refresh-slot coalescing off
+primitive_max = 34
+# P2-2 · exact backward positions with refresh-slot coalescing off
+backwards = 0
+
+[scroll_on]
+# P2-3 · exact frames across 200 scroll steps with refresh-slot coalescing on
+frames = 200
+# P2-3 · exact minimum frames per step with refresh-slot coalescing on
+frame_min = 1
+# P2-3 · exact maximum frames per step with refresh-slot coalescing on
+frame_max = 1
+# P2-3 · exact primitive total with refresh-slot coalescing on
+primitives = 6716
+# P2-3 · exact maximum primitives per built frame with refresh-slot coalescing on
+primitive_max = 34
+# P2-3 · exact backward positions with refresh-slot coalescing on
+backwards = 0
+
+[drag_off]
+# P2-2 · exact frames across 300 drag moves with refresh-slot coalescing off
+frames = 300
+# P2-2 · exact minimum frames per move with refresh-slot coalescing off
+frame_min = 1
+# P2-2 · exact maximum frames per move with refresh-slot coalescing off
+frame_max = 1
+# P2-2 · exact primitive total with refresh-slot coalescing off
+primitives = 2400
+# P2-2 · exact maximum primitives per built frame with refresh-slot coalescing off
+primitive_max = 8
+# P2-2 · exact backward positions with refresh-slot coalescing off
+backwards = 0
+
+[drag_on]
+# P2-3 · exact frames across 300 drag moves with refresh-slot coalescing on
+frames = 300
+# P2-3 · exact minimum frames per move with refresh-slot coalescing on
+frame_min = 1
+# P2-3 · exact maximum frames per move with refresh-slot coalescing on
+frame_max = 1
+# P2-3 · exact primitive total with refresh-slot coalescing on
+primitives = 2400
+# P2-3 · exact maximum primitives per built frame with refresh-slot coalescing on
+primitive_max = 8
+# P2-3 · exact backward positions with refresh-slot coalescing on
+backwards = 0
+
+[log]
+# P2-0 · exact visible-list row builds over 100 appends
+rows = 3361

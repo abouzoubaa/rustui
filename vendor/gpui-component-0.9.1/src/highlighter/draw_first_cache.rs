@@ -19,6 +19,8 @@ impl Snapshot<'_> {
         };
 
         let root_node = tree.root_node();
+        #[cfg(feature = "gpui-fast")]
+        if range.start == 0 && range.end >= self.text.len() { gpui::p3_full_syntax!(false); }
         let source = &self.text;
 
         // Query pre-parsed injection layers.

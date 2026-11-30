@@ -7,7 +7,7 @@ const LEFT: u32 = 0xf702;
 const RIGHT: u32 = 0xf703;
 const BACKSPACE: u32 = 0x7f;
 
-fn keys() -> Vec<u32> {
+pub(super) fn keys() -> Vec<u32> {
     let chars = SOURCE.as_bytes();
     let mut result = Vec::new();
     let mut index = 0;
@@ -54,7 +54,7 @@ fn keys() -> Vec<u32> {
     result
 }
 
-fn send(code: u32, index: usize, window: &mut Window, app: &mut App) -> bool {
+pub(super) fn send(code: u32, index: usize, window: &mut Window, app: &mut App) -> bool {
     if native_input::enabled() {
         return native_input::post(10, index as u64 + 1, f64::from(code), 0.);
     }
@@ -141,4 +141,25 @@ fn snippet_and_corrections_never_repeat_an_accepted_text() {
         assert!(seen.insert(text.clone()));
     }
     assert_eq!(text, SOURCE);
+}
+
+#[cfg(all(test, feature = "p2-counters"))]
+pub(super) fn expected_prefix(input: &[u32]) -> String {
+    let mut text = String::new();
+    let mut cursor = 0;
+    for &key in input {
+        match key {
+            LEFT => cursor -= 1,
+            RIGHT => cursor += 1,
+            BACKSPACE => {
+                cursor -= 1;
+                text.remove(cursor);
+            }
+            _ => {
+                text.insert(cursor, char::from_u32(key).unwrap());
+                cursor += 1;
+            }
+        }
+    }
+    text
 }

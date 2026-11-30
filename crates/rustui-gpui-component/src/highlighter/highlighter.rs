@@ -853,6 +853,8 @@ impl SyntaxHighlighter {
 
         let root_node = tree.root_node();
         let mut cursor = QueryCursor::new();
+        #[cfg(feature = "gpui-fast")]
+        gpui::p3_full_syntax!(true);
         let mut matches = cursor.matches(&data.query, root_node, TextProvider(text));
 
         let mut combined_ranges: HashMap<SharedString, CombinedRanges> = HashMap::new();

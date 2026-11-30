@@ -259,6 +259,8 @@ pub(crate) fn update(
         }
     }
     let full = !matches!(run, Run::Scoped);
+    #[cfg(feature = "gpui-fast")]
+    if full { gpui::p3_full_syntax!(true); }
     if full && !collect(&data, tree, text, None, &mut captures) {
         proof.captures = None;
         let (layers, zero) = SyntaxHighlighter::compute_injection_layers_observed(data, tree, text);
