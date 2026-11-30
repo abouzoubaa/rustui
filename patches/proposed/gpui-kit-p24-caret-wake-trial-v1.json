@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "name": "gpui-kit-p24-caret-wake-trial-v1",
+  "patch": "gpui-kit-p24-caret-wake-trial-v1.patch",
+  "patch_sha256": "af531abacd0eff5433676ace0fcf9a8bea2992e020458ae5f0937ab2ef4c02eb",
+  "files": {
+    "vendor/gpui-base-0.9.1/src/input/base/blink_cursor.rs": {
+      "pre_sha256": "c42fe540ba6e1c3fb60a24f9dfd471c3efaec844a7af08405234d8f6603800a0",
+      "post_sha256": "6a3b12a027dd044303fa56d43e618f32bc7f4d4e668780cc1740d83496e305c5"
+    },
+    "vendor/gpui-base-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "ba7bdddb3d390d56f26dce15dd3099af83595acc3f251862ec38faababa96c87",
+      "post_sha256": "4da25e93d8f0f1c80867a81bb338957fcae30dacdaa57f27682eff33025718d7"
+    },
+    "crates/rustui-gpui-base/src/input/base/blink_cursor.rs": {
+      "pre_sha256": "c42fe540ba6e1c3fb60a24f9dfd471c3efaec844a7af08405234d8f6603800a0",
+      "post_sha256": "6a3b12a027dd044303fa56d43e618f32bc7f4d4e668780cc1740d83496e305c5"
+    },
+    "crates/rustui-gpui-base/.cargo-checksum.json": {
+      "pre_sha256": "ba7bdddb3d390d56f26dce15dd3099af83595acc3f251862ec38faababa96c87",
+      "post_sha256": "4da25e93d8f0f1c80867a81bb338957fcae30dacdaa57f27682eff33025718d7"
+    },
+    "vendor/gpui-fast-0.1.14/src/executor.rs": {
+      "pre_sha256": "31193b29649155706af91bcfd7082fd72cdd117ad80b641cde11d516b62ea801",
+      "post_sha256": "1da570e642d6b30bd16671f35ce5e5761fec36b32faff9cab8076ffe9c4501c0"
+    },
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "cca3cfd7403ed852cf601dfd7de1e6b6125711972492c664750f9db8fd60eded",
+      "post_sha256": "bd102e64641f15f272c7f7a81f4b2206201cb7c2478a024e8aa4b9fcaa7e6c3d"
+    },
+    "crates/rustui-gpui-fast/src/executor.rs": {
+      "pre_sha256": "31193b29649155706af91bcfd7082fd72cdd117ad80b641cde11d516b62ea801",
+      "post_sha256": "1da570e642d6b30bd16671f35ce5e5761fec36b32faff9cab8076ffe9c4501c0"
+    },
+    "crates/rustui-gpui-fast/.cargo-checksum.json": {
+      "pre_sha256": "cca3cfd7403ed852cf601dfd7de1e6b6125711972492c664750f9db8fd60eded",
+      "post_sha256": "bd102e64641f15f272c7f7a81f4b2206201cb7c2478a024e8aa4b9fcaa7e6c3d"
+    }
+  }
+}

@@ -76,11 +76,15 @@ void g5_cpu_note_idle_source(unsigned source) {
 }
 
 // The optional P2-4 dylib is loaded only for wake diagnostics.
+#ifdef P24_WAKE_DIAGNOSTIC
 static void p24_os_sample(unsigned phase) {
     if (!getenv("RUSTUI_P24_WAKES")) return;
     void (*sample)(unsigned) = dlsym(RTLD_DEFAULT, "p24_os_boundary");
     if (sample) sample(phase);
 }
+#else
+#define p24_os_sample(phase) ((void)0)
+#endif
 
 void g5_cpu_boundary(unsigned phase) {
     p24_os_sample(phase);

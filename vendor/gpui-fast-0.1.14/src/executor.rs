@@ -651,3 +651,26 @@ macro_rules! p24_drag_timer {
         }
     }};
 }
+
+// The test build compares the same deadline with and without a background task.
+#[doc(hidden)]
+#[cfg(feature = "test-support")]
+#[macro_export]
+macro_rules! p24_caret_timer {
+    ($normal:expr, $direct:expr) => {{
+        static DIRECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *DIRECT.get_or_init(|| {
+            std::env::var("RUSTUI_P24_DIRECT_CARET_TIMER").as_deref() == Ok("1")
+        }) {
+            futures::future::Either::Left($direct)
+        } else {
+            futures::future::Either::Right($normal)
+        }
+    }};
+}
+#[doc(hidden)]
+#[cfg(not(feature = "test-support"))]
+#[macro_export]
+macro_rules! p24_caret_timer {
+    ($normal:expr, $direct:expr) => { $normal };
+}

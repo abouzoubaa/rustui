@@ -179,6 +179,12 @@ impl BlinkCursor {
         };
 
         let epoch = self.epoch;
+        #[cfg(feature = "gpui-fast")]
+        let timer = gpui::p24_caret_timer!(
+            cx.background_executor().timer(delay),
+            cx.background_executor().scheduler_executor().timer(delay)
+        );
+        #[cfg(not(feature = "gpui-fast"))]
         let timer = cx.background_executor().timer(delay);
         self._task = cx.spawn(async move |this, cx| {
             timer.await;

@@ -11,28 +11,6 @@ def restrict(rows, lo, hi):
     return [r for r in rows if lo <= r.get("mach", -1) < hi]
 
 
-def thread_resumes(lines, start, end, main_handle):
-    names = {}
-    counts = Counter()
-    samples = None
-    for line in lines:
-        if line.startswith("THREAD "):
-            _, index, handle, name = line.split(" ", 3)
-            names[index] = (handle, "main" if int(handle, 16) == main_handle else name)
-        elif line.startswith("RESUME "):
-            _, stamp, index = line.split()
-            if start <= int(stamp) < end:
-                if index not in names:
-                    raise ValueError("resume from unknown thread lifetime")
-                counts[index] += 1
-        elif line.startswith("SAMPLES "):
-            samples = [int(value) for value in line.split()[1:]]
-    if not samples or not samples[0] or not any(name == "main" for _, name in names.values()):
-        raise ValueError("missing thread samples or main thread")
-    return {"passes": samples[0], "enumeration_races": samples[1],
-            "threads": [[index, *identity, counts[index]] for index, identity in names.items()]}
-
-
 def summarize(folder):
     lines = (folder / "capture.log").read_text().splitlines()
     if any(line.startswith(("P24_OVERFLOW", "RUSTUI_FRAME_LOG_LOST")) for line in lines):
@@ -79,10 +57,6 @@ def summarize(folder):
     result = dict(counts=counters, os=os_counts,
                   gpui=[[*key,n] for key,n in gpui.most_common()],
                   native=[[*key,n] for key,n in calls.most_common()])
-    thread_file = folder / "thread-states.txt"
-    if thread_file.is_file():
-        handle, = [int(line.split()[1], 16) for line in lines if line.startswith("P24_MAIN_PTHREAD ")]
-        result["thread_states"] = thread_resumes(thread_file.read_text().splitlines(), lo, hi, handle)
     if (folder / "inputs.bin").exists():
         from p23_metal import metal_motion
         result["motion"] = metal_motion(all_events, ledger, "drag")
@@ -99,7 +73,20 @@ def summarize(folder):
                 stamp=times[e["window"],e["drawable"]]
                 key=(e["window"],e["draw"])
                 draws[key]=min(draws.get(key,stamp),stamp)
-        result["present_gaps_ms"] = distribution([(b-a)*1000 for a,b in zip(
-            sorted(t for t in draws.values() if lo*scale<=t<hi*scale),
-            sorted(t for t in draws.values() if lo*scale<=t<hi*scale)[1:])])
+        shown = sorted(t for t in draws.values() if lo * scale <= t < hi * scale)
+        result["present_gaps_ms"] = distribution([(b-a)*1000 for a, b in zip(shown, shown[1:])])
+        keys = {e["version"]: e["handler_mach"] for e in json_rows("L1_NATIVE ")
+                if e["event"] == "native" and e["kind"] == 0 and lo <= e["handler_mach"] < hi}
+        if keys:
+            displays = {}
+            for row in json_rows("RUSTUI_INPUT_LOG "):
+                if row["event"] == "presented" and row["valid"]:
+                    v = row["version"]
+                    displays[v] = min(displays.get(v, row["presented_time"]), row["presented_time"])
+            visible = sorted(keys.keys() & displays.keys())
+            delays = [(displays[v] - keys[v] * scale) * 1000 for v in visible]
+            if any(ms < 0 for ms in delays):
+                raise ValueError("presentation predates its native key")
+            result["typing"] = dict(delivered=len(keys), shown=len(visible),
+                                    handler_to_metal_ms=distribution(delays))
     return result

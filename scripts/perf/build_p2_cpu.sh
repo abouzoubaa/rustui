@@ -16,13 +16,12 @@ objc_flags=()
 lab_features=()
 if [[ "${2:-}" == --wakes ]]; then
     arms=(plain)
-    objc_flags=(-DP2_MOTION_DRIVER)
+    objc_flags=(-DP2_MOTION_DRIVER -DP24_WAKE_DIAGNOSTIC)
     lab_features=(--features p2-motion-diagnostics,rustui/p2-counters)
     export RUSTUI_P2_BUILD_MOTION_CONTROL=1
     xcrun swiftc -O -parse-as-library -target arm64-apple-macos14.0 apps/latency-ref/p2_motion_pixels.swift -o "$out/pixels"
     xcrun clang -O2 -fobjc-arc -Wall -Werror -dynamiclib apps/latency-ref/p24_wakes.m \
         -framework AppKit -framework QuartzCore -framework Metal -o "$out/libP24Wakes.dylib"
-    xcrun clang -Wall -Wextra -Werror -O2 apps/latency-ref/p24_thread_states.c -o "$out/p24-thread-states"
     xcrun clang -Wall -Wextra -Werror -O2 apps/latency-ref/p2_motion_feeder.c -o "$out/p2-motion-feeder"
 fi
 xcrun clang "${objc_flags[@]}" -O2 -fobjc-arc -dynamiclib apps/latency-ref/native_input.m -framework AppKit -framework QuartzCore -framework CoreGraphics -o "$helper"

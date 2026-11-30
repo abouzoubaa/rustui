@@ -51,7 +51,7 @@ def external_typing(app, log, seconds):
             cf.CFRelease(ev)
 
 
-def capture(tools, folder, workload, seconds, direct_timer=False, screen=False, threads=False):
+def capture(tools, folder, workload, seconds, direct_timer=False, screen=False, direct_caret=False):
     folder.mkdir()
     minimal = workload in ("bare", "host")
     scene = "minimal" if minimal else workload
@@ -62,6 +62,8 @@ def capture(tools, folder, workload, seconds, direct_timer=False, screen=False, 
     # sampler inside the measured process for this profiling-only ticket.
     env.pop("RUSTUI_G_R2_LOAD")
     env.update(RUSTUI_P24_WAKES="1", DYLD_INSERT_LIBRARIES=str(tools / "libP24Wakes.dylib"))
+    if direct_caret:
+        env["RUSTUI_P24_DIRECT_CARET_TIMER"] = "1"
     if direct_timer:
         env["RUSTUI_P24_DIRECT_DRAG_TIMER"] = "1"
     args = [binary, workload, str(seconds)] if minimal else [binary, "--g0-scene", scene, "--duration", str(seconds)]
@@ -99,11 +101,7 @@ def capture(tools, folder, workload, seconds, direct_timer=False, screen=False, 
         save(folder / "config.json", {k:v for k,v in env.items() if k.startswith(("RUSTUI_", "GPUI_FAST_"))})
         with log.open("w") as stream:
             app = subprocess.Popen(args, env=env, stdout=stream, stderr=stream)
-            observer = None
             try:
-                if threads:
-                    thread_log = resources.enter_context((folder / "thread-states.txt").open("w"))
-                    observer = subprocess.Popen([tools / "p24-thread-states", str(app.pid)], stdout=thread_log)
                 if scene == "typing":
                     external_typing(app, log, seconds)
                 if app.wait(timeout=seconds+65):
@@ -112,8 +110,6 @@ def capture(tools, folder, workload, seconds, direct_timer=False, screen=False, 
                 if app.poll() is None:
                     app.kill()
                     app.wait()
-                if observer is not None and observer.wait(timeout=6):
-                    raise RuntimeError("thread state sampler failed")
     if scene != "drag":
         metrics = measured_rows(folder, scene, workload)
         if scene == "typing" and metrics["operations"] != seconds * 10:
@@ -142,9 +138,11 @@ def main():
     parser.add_argument("workload", nargs="+", choices=["typing","idle","drag","bare","host"])
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--direct-drag-timer", action="store_true")
-    parser.add_argument("--thread-states", action="store_true")
+    parser.add_argument("--direct-caret-timer", action="store_true")
     parser.add_argument("--drag-screen", action="store_true")
     args = parser.parse_args()
+    if args.direct_caret_timer and any(w not in ("typing", "idle") for w in args.workload):
+        parser.error("the caret trial requires typing or idle")
     if not 1 <= args.seconds <= 60:
         parser.error("--seconds must be in the range 1–60")
     if (args.direct_drag_timer or args.drag_screen) and args.workload != ["drag"]:
@@ -160,7 +158,7 @@ def main():
         time.sleep(60)
         load = {"thermal_before": profile_thermal(), "before": preflight()}
         profile_label(load["before"]["one_core_percent"])
-        metrics = capture(tools, folder, workload, args.seconds, args.direct_drag_timer, args.drag_screen, args.thread_states)
+        metrics = capture(tools, folder, workload, args.seconds, args.direct_drag_timer, args.drag_screen, args.direct_caret_timer)
         load.update(thermal_after=profile_thermal(), after=preflight())
         load["label"] = profile_label(load["before"]["one_core_percent"], load["after"]["one_core_percent"])
         save(folder / "result.json", {"workload": workload, "metrics":metrics, "load":load})
