@@ -20,6 +20,12 @@ Use process CPU seconds per measured second as the deciding metric for compiler 
 
 Run a separate identical-binary A/A control for each workload using CPU seconds per second. Require at least eight qualified pairs and every qualified change within ±3%, inclusive. Skip that workload's A/B comparison if the control is inconclusive. Keep the same interleaved blocks, one retry per rejected pair, load exclusions and thermal checks. Use the same app, input and telemetry flags in both arms. For idle, use one committed caret frame as the operation for instruction, cycle and energy denominators. Input latency is inapplicable in that workload.
 
+## Headless internal-efficiency comparisons
+
+These measurements cover application CPU work. Keep the shipping G5 profile on and damage off. Run single-process plain release executables on the deterministic headless Lab fixture, using the same starting state in every iteration and arm. Use at least 2,000 iterations per path, in batches of 100. Restore starting state outside each timed interval. Report wall time per iteration (minimum, nearest-rank p10, median and nearest-rank p95). For each batch sum the user and system `getrusage(RUSAGE_SELF)` deltas from the measured operation intervals and divide by 100. Report the median of the batch values. Run the counting-allocator build separately to record exact allocations and requested bytes for each iteration.
+
+First run the identical-binary A/A control. It qualifies as NEUTRAL if both median CPU/op and p10 wall time change by at most ±3%. A workload with an inconclusive control does not advance to A/B. Use three matched A/B runs in AB, BA, AB order. Use identical metric definitions and count each change as `(B − A) / A × 100`. GAIN requires both metrics to improve by at least 3% in all three runs. This protocol supports no conclusion about screen smoothness, input-to-display latency or battery use.
+
 ## Profiling captures
 
 For the six P2-0 diagnostic captures, attribute CPU samples only to the RustUI Lab PID during its measured window. Before each capture, launch the frozen executable and allow at least 60 seconds for the macOS first-launch check, then take the starting load sample. Record 10-second background CPU samples and the top five background processes immediately before and after each capture, along with whole-window load and thermal status. Use the same CPU exclusions and one-core units as the paired runner.

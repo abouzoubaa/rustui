@@ -1,0 +1,200 @@
+//! Headless CPU-only fixtures for the release benchmark executable.
+use super::{
+    cpu::Snapshot,
+    scripted::{PERIOD, ScriptedFixture, drain, scroll_position},
+    *,
+};
+use std::sync::Arc;
+
+const BATCH: usize = 100;
+
+#[derive(Clone, Copy)]
+enum Path {
+    Frame(Scene),
+    Highlight,
+}
+
+impl Path {
+    fn scene(self) -> Scene {
+        match self {
+            Self::Frame(scene) => scene,
+            Self::Highlight => Scene::Typing,
+        }
+    }
+
+    fn prepare(self, cx: &mut gpui::TestAppContext, key: Option<u32>) -> ScriptedFixture {
+        let scene = self.scene();
+        let mut fixture = ScriptedFixture::prepare(scene, cx);
+        cx.executor().advance_clock(if scene == Scene::Scroll {
+            PERIOD
+        } else {
+            Duration::from_millis(100)
+        });
+        if matches!(self, Self::Highlight) {
+            drain(&fixture.window);
+            fixture.dispatch(scene, 0, key);
+            fixture.window.p3_budget_tick(fixture.handle);
+        }
+        fixture
+    }
+
+    fn measure(
+        self,
+        fixture: &mut ScriptedFixture,
+        cx: &gpui::TestAppContext,
+        key: Option<u32>,
+    ) -> Sample {
+        let mut sample = Sample::new();
+        match self {
+            Self::Frame(scene) => {
+                sample.record(|| {
+                    fixture.dispatch(scene, 0, key);
+                    fixture.finish_frame(scene);
+                });
+            }
+            Self::Highlight => {
+                let scheduler = cx.dispatcher.scheduler();
+                let mut background_ticks = 0;
+                // With no runnable background work, tick only advances timers
+                // or polls foreground coordination and applies results.
+                for _ in 0..10_000 {
+                    if scheduler.pending_task_counts().1 == 0 {
+                        if !scheduler.tick() {
+                            assert!(background_ticks > 0, "no incremental highlighter work ran");
+                            return sample;
+                        }
+                    } else {
+                        let window = fixture.handle.window_id();
+                        gpui::fast_latency_config(window, "p4_headless_worker_begin", [0.; 4]);
+                        sample.record(|| assert!(scheduler.tick_background_only()));
+                        gpui::fast_latency_config(window, "p4_headless_worker_end", [0.; 4]);
+                        background_ticks += 1;
+                    }
+                }
+                panic!("highlighter tasks never settled");
+            }
+        }
+        sample
+    }
+}
+
+fn allocations() -> Option<(u64, u64)> {
+    #[cfg(feature = "p2-counters")]
+    if let Some(totals) = bench_metrics::allocation_stats() {
+        return Some((totals.allocations, totals.allocated_bytes));
+    }
+    None
+}
+
+struct Sample {
+    nanoseconds: u128,
+    user_s: f64,
+    system_s: f64,
+    allocations: Option<(u64, u64)>,
+}
+
+impl Sample {
+    fn new() -> Self {
+        Self {
+            nanoseconds: 0,
+            user_s: 0.,
+            system_s: 0.,
+            allocations: allocations().map(|_| (0, 0)),
+        }
+    }
+
+    fn record(&mut self, operation: impl FnOnce()) {
+        let before_allocations = allocations();
+        let start_cpu = Snapshot::take().unwrap();
+        let start = Instant::now();
+        operation();
+        let elapsed = start.elapsed().as_nanos();
+        let end_cpu = Snapshot::take().unwrap();
+        let after_allocations = allocations();
+        let (user, system) = start_cpu.elapsed(end_cpu);
+        self.nanoseconds += elapsed;
+        self.user_s += user;
+        self.system_s += system;
+        if let Some((
+            (total_count, total_bytes),
+            ((before_count, before_bytes), (after_count, after_bytes)),
+        )) = self
+            .allocations
+            .as_mut()
+            .zip(before_allocations.zip(after_allocations))
+        {
+            *total_count += after_count - before_count;
+            *total_bytes += after_bytes - before_bytes;
+        }
+    }
+}
+
+pub fn run(path: &str, iterations: usize) {
+    let path = match path {
+        "typing" => Path::Frame(Scene::Typing),
+        "highlight" => Path::Highlight,
+        "scroll" => Path::Frame(Scene::Scroll),
+        "log" => Path::Frame(Scene::Log),
+        _ => panic!("unknown headless bench path {path}"),
+    };
+    assert!(iterations > 0);
+    let input = real_typing::keys();
+    let key = input.first().copied();
+    let expected = real_typing::expected_prefix(&input[..1]) + &editor_source();
+    let text = rustui::headless_text_system();
+    let mut samples = Vec::with_capacity(iterations);
+    let mut batches = Vec::with_capacity(iterations.div_ceil(BATCH));
+    let mut batch = (0., 0.);
+    for index in 0..iterations {
+        // The test platform owns no AppKit window and never renders pixels.
+        let mut cx = gpui::TestAppContext::build_with_text_system(
+            gpui::TestDispatcher::new(0),
+            None,
+            Arc::clone(&text),
+        );
+        let mut fixture = path.prepare(&mut cx, key);
+        let before_frames = fixture.window.update(|w, _| w.layout_stats().frames);
+        let sample = path.measure(&mut fixture, &cx, key);
+        batch.0 += sample.user_s;
+        batch.1 += sample.system_s;
+        samples.push(sample);
+        if (index + 1).is_multiple_of(BATCH) || index + 1 == iterations {
+            batches.push(batch);
+            batch = (0., 0.);
+        }
+        fixture.window.update(|w, app| {
+            if path.scene() == Scene::Typing {
+                assert!(fixture.owner.read(app).component().source == expected);
+            }
+            if path.scene() == Scene::Scroll {
+                assert_eq!(scroll_position(w), 2.);
+            }
+            if path.scene() == Scene::Log {
+                assert_eq!(fixture.native.read(app).lines.len(), INITIAL_LOG_LINES + 1);
+            }
+            if matches!(path, Path::Frame(_)) {
+                assert!(w.layout_stats().frames > before_frames, "no scene built");
+                assert!(w.painted_scene().len() > 0, "empty scene built");
+            }
+        });
+        let dispatcher = cx.dispatcher.clone();
+        cx.quit();
+        drop(fixture);
+        drop(cx);
+        dispatcher.drain_tasks();
+    }
+    for (index, (user, system)) in batches.into_iter().enumerate() {
+        println!("HEADLESS_BATCH {} {user:.9} {system:.9}", index + 1);
+    }
+    for sample in samples {
+        let (allocations, bytes) = sample
+            .allocations
+            .map_or(("-".into(), "-".into()), |(count, bytes)| {
+                (count.to_string(), bytes.to_string())
+            });
+        println!(
+            "HEADLESS_SAMPLE {} {allocations} {bytes}",
+            sample.nanoseconds
+        );
+    }
+}

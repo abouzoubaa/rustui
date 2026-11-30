@@ -143,7 +143,11 @@ fn snippet_and_corrections_never_repeat_an_accepted_text() {
     assert_eq!(text, SOURCE);
 }
 
-#[cfg(any(feature = "p2-motion-diagnostics", all(test, feature = "p2-counters")))]
+#[cfg(any(
+    feature = "headless-bench",
+    feature = "p2-motion-diagnostics",
+    all(test, feature = "p2-counters")
+))]
 pub(super) fn expected_prefix(input: &[u32]) -> String {
     let mut text = String::new();
     let mut cursor = 0;
