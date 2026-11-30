@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in CodeEditor path that compares text in place and writes an owned binding value without temporary copies.
+
 - Lock the GPUI Kit family proof fixture to reproducible dependency versions.
 
 - Added opt-in headless Lab benchmarks for typing, incremental highlighting, scroll and log append.

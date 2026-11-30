@@ -13,8 +13,10 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = "g0::budgets::scripted_work_counts"
+TYPING = (200, "frames frame_min frame_max views layout_nodes layout_leaves layout_dirty prepaints injections_full highlight_full allocations allocated_bytes")
 WORKLOADS = {
-    "typing": (200, "frames frame_min frame_max views layout_nodes layout_leaves layout_dirty prepaints injections_full highlight_full allocations allocated_bytes"),
+    "typing": TYPING,
+    "typing_borrow_text": TYPING,
     "idle": (20, "frames frame_min frame_max views"),
     "hover": (100, "rows"),
     "scroll_off": (200, "frames frame_min frame_max primitives primitive_max backwards"),
@@ -45,6 +47,8 @@ def capture(binary, workload, operations, fields, extra=False):
            if not k.startswith(("RUSTUI_", "GPUI_FAST_", "GPUI_VIEW_"))}
     env.update(RUSTUI_P2_COUNTERS="1", GPUI_FAST_REFRESH_SLOT_COALESCE=str(int(mode)),
                RUSTUI_P3_WORKLOAD=scene)
+    if workload == "typing_borrow_text":
+        env["RUSTUI_P4_EDITOR_BORROW_TEXT"] = "1"
     if extra:
         env["RUSTUI_P3_EXTRA_WORK"] = "1"
     result = subprocess.run([binary, "--exact", TEST, "--ignored", "--nocapture"], env=env,
@@ -52,7 +56,8 @@ def capture(binary, workload, operations, fields, extra=False):
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)
     rows = re.findall(r"^P3A (\w+) (\w+) (\d+)$", result.stdout, flags=re.M)
-    measured = {key: int(value) for name, key, value in rows if name == workload}
+    label = "typing" if workload == "typing_borrow_text" else workload
+    measured = {key: int(value) for name, key, value in rows if name == label}
     if len(rows) != len(measured) or measured.pop("steps", None) != operations:
         raise ValueError(f"{workload}: incomplete or duplicated capture\n{result.stdout}")
     if measured.keys() != set(fields.split()):
