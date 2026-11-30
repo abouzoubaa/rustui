@@ -20,6 +20,8 @@ use std::{
 
 #[cfg(feature = "p2-counters")]
 mod audit;
+#[cfg(all(test, feature = "p2-counters"))]
+mod budgets;
 mod cpu;
 mod idle_fixture;
 mod motion;

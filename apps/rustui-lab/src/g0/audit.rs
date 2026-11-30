@@ -52,7 +52,12 @@ pub(super) fn list_rows(rows: usize) {
     count(|w| w.built_rows += rows as u64);
 }
 
-fn primitives(scene: &Scene) -> (usize, usize) {
+#[cfg(test)]
+pub(super) fn row_count() -> u64 {
+    WORK.with(|work| work.get().built_rows)
+}
+
+pub(super) fn primitives(scene: &Scene) -> (usize, usize) {
     let mut count = 0;
     let mut bytes = 0;
     macro_rules! add {

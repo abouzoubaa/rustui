@@ -131,3 +131,20 @@ pub fn snapshot() -> Snapshot {
 pub fn rendered_types() -> Vec<(&'static str, u64)> {
     AUDIT.with_borrow(|a| a.by_type.iter().map(|(&name, &n)| (name, n)).collect())
 }
+
+static FULL_INJECTIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static FULL_HIGHLIGHTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[doc(hidden)]
+pub fn syntax_counts() -> (u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (FULL_INJECTIONS.load(Relaxed), FULL_HIGHLIGHTS.load(Relaxed))
+}
+
+#[doc(hidden)]
+pub fn note_full_syntax(injection: bool) {
+    if enabled() {
+        let counter = if injection { &FULL_INJECTIONS } else { &FULL_HIGHLIGHTS };
+        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}

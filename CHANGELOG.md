@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add deterministic work-count budgets for Lab typing, caret blink, hover, scroll, drag and log append.
+
 - Add an opt-in Lab diagnostic that counts executor submissions, native timers and Metal work per input and frame.
 
 - Generate regular benchmark input in a separate process so Lab CPU and energy exclude the driver’s spin wait.

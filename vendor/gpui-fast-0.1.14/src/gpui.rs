@@ -424,3 +424,13 @@ pub use fast::change_present::{
 #[path = "fast/g5_profile.rs"]
 mod g5_profile;
 pub use g5_profile::fast_g5_profile_enabled;
+
+/// Record a full syntax pass in an instrumented build.
+#[doc(hidden)]
+#[cfg(feature = "test-support")]
+#[macro_export]
+macro_rules! p3_full_syntax { ($injection:expr) => { $crate::p2_work::note_full_syntax($injection) }; }
+#[doc(hidden)]
+#[cfg(not(feature = "test-support"))]
+#[macro_export]
+macro_rules! p3_full_syntax { ($injection:expr) => {}; }

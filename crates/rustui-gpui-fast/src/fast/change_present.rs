@@ -251,6 +251,14 @@ pub fn fast_surface_build_admit(w: WindowId, surface: u64) -> bool {
     surface.before_build(now, period)
 }
 pub(crate) fn before_build(window: &Window, cx: &mut App) -> bool {
+    #[cfg(feature = "test-support")]
+    if let Some(admitted) = BUDGET_CLOCK.with_borrow_mut(|clock| {
+        let clock = clock.as_mut()?;
+        (clock.window == window.window_handle().window_id())
+            .then(|| clock.surface.before_build(clock.now, clock.period))
+    }) {
+        return admitted;
+    }
     configure(window, cx);
     if !fast_coalesce_enabled() || window.platform_window.immediate_build_ready() {
         return true;
@@ -472,4 +480,33 @@ mod tests {
         overlay.submitted(t, 2);
         assert_eq!(base.admit(t + p, p, 3), 0);
     }
+}
+
+#[cfg(feature = "test-support")]
+struct BudgetClock {
+    window: WindowId,
+    now: Instant,
+    period: Duration,
+    surface: Surface,
+}
+
+#[cfg(feature = "test-support")]
+thread_local! { static BUDGET_CLOCK: std::cell::RefCell<Option<BudgetClock>> = const { std::cell::RefCell::new(None) }; }
+
+#[cfg(feature = "test-support")]
+pub(crate) fn p3_start(window: WindowId, period: Duration) {
+    let now = Instant::now();
+    let phase = fast_refresh_slot_requested().then_some(now);
+    BUDGET_CLOCK.with_borrow_mut(|clock| {
+        *clock = Some(BudgetClock { window, now, period, surface: Surface { phase, ..Default::default() } });
+    });
+}
+
+#[cfg(feature = "test-support")]
+pub(crate) fn p3_tick(window: WindowId) {
+    BUDGET_CLOCK.with_borrow_mut(|clock| {
+        let clock = clock.as_mut().expect("budget clock initialized");
+        assert_eq!(clock.window, window);
+        clock.now += clock.period;
+    });
 }
