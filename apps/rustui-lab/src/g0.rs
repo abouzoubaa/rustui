@@ -728,7 +728,14 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
     if motion_capture && !cfg!(feature = "p2-motion-diagnostics") {
         return Err("build the motion diagnostic with scripts/perf/build_p2_motion.sh".into());
     }
+    if args == ["--p4-key-script"] && cfg!(feature = "p2-motion-diagnostics") {
+        for key in real_typing::keys() {
+            println!("{key}");
+        }
+        return Ok(());
+    }
     let realistic = args == ["--p2-typing"];
+    let p4_typing = motion_capture && args.get(1).is_some_and(|scene| scene == "typing");
     let args = if realistic {
         &["--g0-scene".into(), "typing".into()][..]
     } else {
@@ -759,7 +766,7 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
         .map(std::fs::read_to_string)
         .transpose()
         .map_err(|error| format!("could not read the Rust benchmark file: {error}"))?;
-    let document = if realistic {
+    let document = if realistic || p4_typing {
         Some(String::new())
     } else {
         document
@@ -804,7 +811,7 @@ pub fn run_cli(args: &[String]) -> Result<(), String> {
             *slot.borrow_mut() = Some(owner.clone());
             #[cfg(feature = "p2-motion-diagnostics")]
             if motion_capture {
-                motion::run(scene, result, app);
+                motion::run(scene, owner, native, result, app);
                 return;
             }
             if realistic {

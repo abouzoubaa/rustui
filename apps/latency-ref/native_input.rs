@@ -11,6 +11,11 @@ pub fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var("RUSTUI_L1_NATIVE").as_deref() == Ok("1"))
 }
 pub fn post(kind: u32, version: u64, x: f64, y: f64) -> bool {
+    post_value(kind, version, x, y) != 0
+}
+
+#[allow(dead_code)]
+pub fn post_value(kind: u32, version: u64, x: f64, y: f64) -> i32 {
     type F = unsafe extern "C" fn(u32, u64, f64, f64) -> i32;
     static FNC: OnceLock<Option<F>> = OnceLock::new();
     let f = FNC.get_or_init(|| unsafe {
@@ -21,7 +26,7 @@ pub fn post(kind: u32, version: u64, x: f64, y: f64) -> bool {
             Some(std::mem::transmute::<*mut c_void, F>(p))
         }
     });
-    f.is_some_and(|f| unsafe { f(kind, version, x, y) != 0 })
+    f.map_or(0, |f| unsafe { f(kind, version, x, y) })
 }
 pub fn pixels_state() -> i32 {
     unsafe {

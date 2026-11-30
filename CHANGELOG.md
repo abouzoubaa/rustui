@@ -4,6 +4,8 @@
 
 - Lock the GPUI Kit family proof fixture to reproducible dependency versions.
 
+- Add a release-only fat LTO comparison with external input and matched CPU-time blocks.
+
 - Add deterministic work-count budgets for Lab typing, caret blink, hover, scroll, drag and log append.
 
 - Add an opt-in Lab diagnostic that counts executor submissions, native timers and Metal work per input and frame.
