@@ -60,6 +60,21 @@ def screen_input(folder, header):
     return distribution(rows)
 
 
+def motion_feeder(lines, begin, end, app_pid, executable):
+    pids = [int(line.split()[1]) for line in lines if line.startswith("P2_FEEDER ")]
+    if len(pids) != 1 or pids[0] == app_pid:
+        raise ValueError("missing or ambiguous external motion feeder")
+    pid = pids[0]
+    snapshots = [s["ps"][2].get(pid) for s in (begin, end)]
+    if any(row is None for row in snapshots):
+        raise ValueError("motion feeder missing at a process boundary")
+    (identity, cpu_start), (last_identity, cpu_end) = snapshots
+    if (identity != last_identity or identity[0] != app_pid
+            or Path(identity[-1]).resolve() != executable.resolve() or cpu_end < cpu_start):
+        raise ValueError("invalid motion feeder identity or CPU boundaries")
+    return {"pid": pid, "cpu_s": cpu_end - cpu_start}
+
+
 def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=True):
     folder.mkdir()
     env = {k: v for k, v in os.environ.items()
@@ -194,8 +209,15 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
                   builds_s=counts["draw"]/seconds)
     if seconds in (BLOCK_SECONDS, 60):
         try:
+            harness = [os.getpid()]
+            if obs:
+                harness.append(obs.pid)
+            if scene != "idle" and driver == "regular":
+                feeder = motion_feeder(lines, begin, end, app.pid, tools / "p2-motion-feeder")
+                harness.append(feeder["pid"])
+                result["input_driver"] = feeder
             result["load"] = account(begin, end, app.pid, cpu, seconds, minimum=seconds - 1, expected_seconds=seconds,
-                                     harness_pids=(os.getpid(), obs.pid) if obs else (os.getpid(),), details=True)
+                                     harness_pids=harness, details=True)
         except ValueError as error:
             result["accounting_error"] = str(error)
     write(folder / "result.json", result)
@@ -204,7 +226,7 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
 
 def frozen_tools(tools):
     build = {}
-    for name in ("lab", "pixels", "libG5Native.dylib"):
+    for name in ("lab", "pixels", "libG5Native.dylib", "p2-motion-feeder"):
         with (tools / name).open("rb") as f:
             build[name] = hashlib.file_digest(f, "sha256").hexdigest()
     return build
@@ -214,7 +236,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tools", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("stage", choices=("functional", "reference", "pairs", "load-study", "oracle"))
+    parser.add_argument("stage", choices=("functional", "reference", "pairs", "control", "load-study", "oracle"))
     parser.add_argument("--stop-epoch", type=float, default=float("inf"))
     args = parser.parse_args()
     out, tools = args.out.resolve(), args.tools.resolve()
@@ -242,9 +264,12 @@ def main():
         if failed:
             raise ValueError(f"screen oracle failures in {', '.join(failed)}")
         return
-    if args.stage == "pairs":
+    if args.stage in ("pairs", "control"):
         try:
-            run_pairs(tools, out, args.stop_epoch)
+            if args.stage == "control":
+                compare_blocks(tools, out / "AA-drag", "drag", True, args.stop_epoch)
+            else:
+                run_pairs(tools, out, args.stop_epoch)
         finally:
             if frozen_tools(tools) != build:
                 raise ValueError("frozen executables changed during measurement")
