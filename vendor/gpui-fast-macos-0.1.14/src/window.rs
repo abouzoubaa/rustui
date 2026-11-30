@@ -4689,7 +4689,7 @@ async fn synthetic_drag(
     executor: BackgroundExecutor,
 ) {
     loop {
-        executor.timer(Duration::from_millis(16)).await;
+        gpui::p24_drag_timer!(executor, Duration::from_millis(16));
         let Some(window_state) = window_state.upgrade() else {
             break;
         };

@@ -624,3 +624,30 @@ mod test {
         );
     }
 }
+
+// Keep the diagnostic arm confined to a test-support build, including when
+// the macOS backend depends on the normal surface of the core crate.
+#[doc(hidden)]
+#[cfg(not(feature = "test-support"))]
+#[macro_export]
+macro_rules! p24_drag_timer {
+    ($executor:expr, $duration:expr) => {
+        $executor.timer($duration).await
+    };
+}
+
+#[doc(hidden)]
+#[cfg(feature = "test-support")]
+#[macro_export]
+macro_rules! p24_drag_timer {
+    ($executor:expr, $duration:expr) => {{
+        static DIRECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *DIRECT.get_or_init(|| {
+            std::env::var("RUSTUI_P24_DIRECT_DRAG_TIMER").as_deref() == Ok("1")
+        }) {
+            $executor.scheduler_executor().timer($duration).await
+        } else {
+            $executor.timer($duration).await
+        }
+    }};
+}
