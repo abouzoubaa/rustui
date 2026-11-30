@@ -30,6 +30,20 @@ The deciding metric is **retired instructions per workload operation**. For P2-3
 
 For each qualified pair, calculate `(B − A) / A × 100` on instructions per operation. Negative means fewer instructions. Report both arm medians, all qualified changes, and their median, minimum, maximum and spread. Use unrounded values for verdicts. Compare the paired spreads for instructions, cycles, energy and CPU time on the identical-binary control.
 
+### External input driver control, 30 November 2026
+
+One identical-binary regular drag control qualified six of ten slots (1, 2, 4, 6, 7, 9). All six instruction changes per move were within ±3% (−0.57%, −0.21%, +0.80%, −0.39%, +0.29%, +0.01%). The result is **INCONCLUSIVE** because eight qualified slots are required. Each lost slot exhausted its single permitted retry on background load or imbalance. Screen recording was off. The helper contributed a median 0.0223 CPU s/s across the twelve qualified arms (range 0.0130–0.0300), accounted separately from Lab. The receiving adapter still costs Lab CPU.
+
+| Within-pair metric | Final P2-3 in-process control, 4/10, min to max | Width (points) | External control, 6/10, min to max | Width (points) |
+|---|---:|---:|---:|---:|
+| Lab process CPU s/s | −9.48% to +3.85% | 13.33 | −2.13% to +1.58% | 3.71 |
+| Lab process energy J/s | −18.36% to −4.40% | 13.96 | −7.45% to +7.64% | 15.09 |
+| Lab process CPU ms/built frame | −9.43% to +6.71% | 16.14 | −2.41% to +1.53% | 3.94 |
+| Retired instructions/move | −16.63% to +1.96% | 18.59 | −0.57% to +0.80% | 1.37 |
+
+CPU time and instruction spreads narrowed in these two controls. Energy spread increased slightly. These are independent A/A sessions with different qualified slots. They do not measure a product performance change. The control-only entry point is `python3 scripts/perf/run_p2_refresh_slots.py <frozen-tools> <new-output-dir> control`.
+
+
 PX-1's observer proof necessarily compares `RUSTUI_FRAME_PROFILE=0` versus `1`, with `RUSTUI_FRAME_LOG=buffered` in both arms. That required phase-flag comparison is separate from the general candidate rule of keeping logging flags identical. Apply the owner verdict thresholds to its process-CPU changes as well as reporting the explicit 5% observer limit.
 
 ## Verdict per scene
