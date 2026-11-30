@@ -5,10 +5,18 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "perf"))
-from p24_counts import summarize
+from p24_counts import preceding_callback_delays, summarize
 
 
 class WakeMeasurementTest(unittest.TestCase):
+    def test_blink_timing_requires_a_distinct_callback_for_each_displayed_draw(self):
+        times = preceding_callback_delays({1: 101, 2: 202, 3: 300}, {1: .124, 2: .226, 3: .325},
+                                          [100, 200], .001, 100, 300)
+        self.assertEqual(times["matched"], 2)
+        self.assertAlmostEqual(times["to_presentation_ms"]["median"], 25)
+        with self.assertRaisesRegex(ValueError, "unique preceding callback"):
+            preceding_callback_delays({1: 101, 2: 110}, {1: .124, 2: .126}, [100], .001, 100, 300)
+
     def test_delayed_submission_and_actual_firing_are_counted_separately_within_window(self):
         rows = []
         def emit(prefix, **fields):
