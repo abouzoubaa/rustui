@@ -47,7 +47,7 @@ def capture(binary, workload, operations, fields, extra=False):
                RUSTUI_P3_WORKLOAD=scene)
     if extra:
         env["RUSTUI_P3_EXTRA_WORK"] = "1"
-    result = subprocess.run([binary, "--exact", TEST, "--nocapture"], env=env,
+    result = subprocess.run([binary, "--exact", TEST, "--ignored", "--nocapture"], env=env,
                             capture_output=True, text=True, timeout=180)
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)

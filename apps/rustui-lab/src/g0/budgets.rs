@@ -31,6 +31,7 @@ fn report(workload: &str, metric: &str, measured: u64) {
 }
 
 #[gpui::test]
+#[ignore = "invoked in isolated workloads by check_work_budgets.py"]
 fn scripted_work_counts(cx: &mut gpui::TestAppContext) {
     let workload = std::env::var("RUSTUI_P3_WORKLOAD").unwrap();
     let scene = Scene::parse(&workload).unwrap();
