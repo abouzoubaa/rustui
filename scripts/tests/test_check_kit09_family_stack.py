@@ -19,6 +19,32 @@ SPEC.loader.exec_module(STACK)
 
 
 class Kit09FamilyStackTests(unittest.TestCase):
+    def test_resolved_packages_must_match_fixture_lock_by_name_version_and_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            lock = workspace / "Cargo.lock"
+            lock.write_text(
+                '[[package]]\nname = "gpui-fast"\nversion = "0.1.14"\n'
+                '[[package]]\nname = "helper"\nversion = "1.0.0"\nsource = "registry+test"\n',
+                encoding="utf-8",
+            )
+            fast = dict(name="gpui-fast", version="0.1.14", source=None,
+                        manifest_path=str(workspace / "sources/gpui-fast-0.1.14/Cargo.toml"))
+            helper = dict(name="helper", version="1.0.0", source="registry+test")
+            def verify(packages):
+                return STACK.validate_resolved_packages(lock, {"packages": packages}, workspace)
+
+            self.assertEqual(verify([fast, helper]), 2)
+
+            for change in (dict(name="other"), dict(version="1.1.0"), dict(source="registry+other")):
+                with self.subTest(change=change):
+                    with self.assertRaisesRegex(STACK.FixtureError, "unexpected resolution"):
+                        verify([fast, {**helper, **change}])
+            with self.assertRaisesRegex(STACK.FixtureError, "missing from resolution"):
+                verify([fast])
+            with self.assertRaisesRegex(STACK.FixtureError, "resolved fixture path"):
+                verify([{**fast, "manifest_path": str(workspace / "elsewhere/Cargo.toml")}, helper])
+
     def test_proof_runner_keeps_cargo_test_output_in_the_log(self) -> None:
         output = io.StringIO()
         with redirect_stdout(output):
