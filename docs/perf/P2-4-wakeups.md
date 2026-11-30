@@ -1,6 +1,6 @@
 # P2-4 · What wakes RustUI during input?
 
-The steady idle caret needs one native timer per blink. Its background waiter accounted for two extra executor submissions per blink, and removing it preserved all 115 visible transitions and their timing. Applying that same change during typing raised p95 latency by 4.26 ms. In drag, removing two submissions per move preserved geometry but increased the largest screen step. Only the idle case earns a follow-up.
+The steady idle caret needs one native timer per blink. Its background waiter accounted for two extra executor submissions per blink, and removing it preserved all 115 visible transitions and their timing. Applying that same change during typing raised p95 latency by 4.26 ms. In drag, removing two submissions per move preserved geometry but increased the largest screen step. The idle-caret ticket is deferred. P2 is closed on diminishing returns. The bare GPUI and empty RustUI host controls had identical application dispatch and Metal counts.
 
 ## Method
 
@@ -114,7 +114,7 @@ All four Metal motion-gap p95s were 16.67 ms. The screen oracle found the dragge
 | Drag, control first | 1.20% / 27.31% | 13.46% / 20.43% |
 | Drag, direct first | 8.72% / 48.79% | 11.84% / 59.44% |
 
-### Classification and proposed ticket
+### Classification and disposition
 
 | Scope | Decision | Evidence |
 | --- | --- | --- |
@@ -123,9 +123,7 @@ All four Metal motion-gap p95s were 16.67 ms. The screen oracle found the dragge
 | Native synthetic-drag waiter | **NEEDED** under the retention rule | Two submissions per move disappeared. Geometry and p95 step size held, but maximum displayed step increased in both orders and the screen one-refresh result was mixed. Smoothness preservation remains unproven. |
 | Coalescing deadline and frame-pacing notifications | **NEEDED** pending a targeted equivalence test | The coalescing timer admits pending work and FramePacing calls track actual submitted frames. Submission counts alone give no justified removal. |
 
-**One proposed fix ticket — idle caret timer only.** Add an off-by-default `RUSTUI_P2_IDLE_CARET_TIMER=1` trial for stable focused blink. Preserve the existing timer on edits, focus changes, cursor-policy changes and the typing pause. Expect two fewer background submissions per idle blink, about 230 per minute at the observed cadence. Validate the 19 caret-policy cases, the first key after idle, focus/blur, theme changes and the screen-confirmed blink period. Run the identical-binary A/A control followed by interleaved 20-second off/on blocks. Count submissions per blink and compare process energy/s, CPU/s and instructions/op. Keep screen recording in separate correctness runs. Repeat typing as a guard on the transition out of idle. Use the approved 30%-per-arm ceiling, 5-point balance and eight qualifying blocks out of ten. [Measurement rules](MEASUREMENT_RULES.md)
-
-The unpaired idle diagnostic measured 2.773 versus 2.956 process CPU ms/blink. Avoiding queue entries is demonstrated. A process CPU or energy saving still requires the relative experiment.
+**Idle-caret ticket: DEFERRED — fewer submissions but no demonstrated CPU saving (unpaired 2.773 → 2.956 ms/blink).**
 
 ## Reproduce
 
