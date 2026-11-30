@@ -8,8 +8,17 @@ pub(super) fn row_color(index: usize) -> u32 {
 }
 
 #[cfg(feature = "p2-motion-diagnostics")]
-pub(super) fn run(scene: Scene, complete: Rc<Cell<bool>>, app: &mut App) {
-    assert!(matches!(scene, Scene::Drag | Scene::Scroll | Scene::Idle));
+pub(super) fn run(
+    scene: Scene,
+    owner: Owner,
+    native: Entity<NativeSurface>,
+    complete: Rc<Cell<bool>>,
+    app: &mut App,
+) {
+    assert!(matches!(
+        scene,
+        Scene::Drag | Scene::Scroll | Scene::Idle | Scene::Typing | Scene::Log
+    ));
     app.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_secs(2)).await;
         let h = cx.update(|a| a.windows()[0]);
@@ -18,6 +27,10 @@ pub(super) fn run(scene: Scene, complete: Rc<Cell<bool>>, app: &mut App) {
                 h.update(cx, |_, w, app| idle_fixture::focus_idle_field(w, app))
                     .unwrap()
             );
+        }
+        if scene == Scene::Typing {
+            h.update(cx, |_, window, app| window.focus_next(app))
+                .unwrap();
         }
         let (size, scale) = h
             .update(cx, |_, w, _| (w.viewport_size(), w.scale_factor()))
@@ -42,7 +55,23 @@ pub(super) fn run(scene: Scene, complete: Rc<Cell<bool>>, app: &mut App) {
         // full interval after posting. The absolute-clock arm runs independently.
         let period = Duration::from_nanos(1_000_000_000 / 120);
         let regular = std::env::var("RUSTUI_P2_DRIVER").as_deref() == Ok("regular");
+        let mut appends = 0;
         while native_input::post(12, 0, 0., 0.) {
+            if scene == Scene::Log {
+                let due = native_input::post_value(13, 0, 0., 0.) as usize;
+                while appends < due {
+                    appends += 1;
+                    assert!(
+                        h.update(cx, |_, w, a| step(Scene::Log, appends, &native, w, a))
+                            .unwrap()
+                    );
+                }
+                let delay = native_input::post_value(14, 0, 0., 0.).max(1) as u64;
+                cx.background_executor()
+                    .timer(Duration::from_millis(delay))
+                    .await;
+                continue;
+            }
             cx.background_executor()
                 .timer(if regular {
                     Duration::from_millis(250)
@@ -50,6 +79,20 @@ pub(super) fn run(scene: Scene, complete: Rc<Cell<bool>>, app: &mut App) {
                     period
                 })
                 .await;
+        }
+        if scene == Scene::Typing {
+            let count = std::env::var("RUSTUI_P2_SECONDS")
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+                * 10;
+            let expected = real_typing::expected_prefix(&real_typing::keys()[..count]);
+            let correct = owner.read_with(cx, |host, _| host.component().source == expected);
+            println!("P4_TYPING_FINAL {count} {correct}");
+            assert!(correct, "realistic typing did not reach the expected text");
+        }
+        if scene == Scene::Log {
+            println!("P4_LOG_APPENDS {appends}");
         }
         complete.set(true);
         cx.update(|a| a.quit());

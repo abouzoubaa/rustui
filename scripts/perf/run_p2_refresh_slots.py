@@ -9,6 +9,7 @@ import struct
 import subprocess
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
 from statistics import median
@@ -75,7 +76,7 @@ def motion_feeder(lines, begin, end, app_pid, executable):
     return {"pid": pid, "cpu_s": cpu_end - cpu_start}
 
 
-def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=True):
+def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=True, build_setting=False, key_script=None):
     folder.mkdir()
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("RUSTUI_", "GPUI_FAST_", "DYLD_INSERT_"))}
@@ -83,11 +84,13 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
                RUSTUI_P2_SCENE=scene, RUSTUI_P2_SECONDS=str(seconds),
                RUSTUI_L1_NATIVE="1", RUSTUI_FRAME_LOG="buffered", RUSTUI_LATENCY_BREAKDOWN="1",
                RUSTUI_G5_PROFILE="1", RUSTUI_DAMAGE="0", GPUI_FAST_NO_DISPLAY_SYNC="0",
-               RUSTUI_P23_MEASURE="1", GPUI_FAST_REFRESH_SLOT_COALESCE=str(int(arm == "B")),
+               RUSTUI_P23_MEASURE="1", GPUI_FAST_REFRESH_SLOT_COALESCE=str(int(arm == "B" and not build_setting)),
                RUSTUI_P2_DISABLE_COALESCE=str(int(arm == "C")))
     hardware = seconds == BLOCK_SECONDS and not observer
     if hardware:
         env["RUSTUI_P23_INSTRUCTIONS"] = "1"
+    if build_setting and scene in ("typing", "log"):
+        env["RUSTUI_G0_LATENCY"] = "1"
     if scene == "idle":
         # Also activates the existing focused-field fixture for both idle arms.
         env["RUSTUI_P2_1_SCK_DIR"] = str(folder)
@@ -96,12 +99,14 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
     config = {k: v for k, v in env.items() if k.startswith(("RUSTUI_", "GPUI_FAST_"))}
     write(folder / "config.json", config)
     # The output path and experimental treatment are the only expected differences.
-    common = {k:v for k,v in config.items()
-              if k not in ("RUSTUI_P2_MOTION_DIR", "GPUI_FAST_REFRESH_SLOT_COALESCE", "RUSTUI_P2_DISABLE_COALESCE")}
+    paths = {"RUSTUI_P2_MOTION_DIR", "RUSTUI_P2_1_SCK_DIR"}
+    if not build_setting:
+        paths.update(("GPUI_FAST_REFRESH_SLOT_COALESCE", "RUSTUI_P2_DISABLE_COALESCE"))
+    common = {k: v for k, v in config.items() if k not in paths}
     def digest(values):
         return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
-    with (folder / "pixels.log").open("w") as pixels, (folder / "app.log").open("w") as log:
+    with (folder / "pixels.log").open("w") as pixels, (folder / "app.log").open("w") as log, ThreadPoolExecutor(max_workers=1) as runner:
         if observer:
             obs = subprocess.Popen([tools / "pixels", folder], env=env, stdout=pixels, stderr=pixels)
         else:
@@ -126,12 +131,20 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
                 if header[0] != 0x503232 or header[1] != app.pid or header[7] != 120 or header[11] != 2:
                     raise ValueError(f"unexpected process/display configuration {header}")
                 scale = header[2] / header[3] / 1e9
+                typing = None
+                if scene == "typing" and key_script is not None:
+                    from p4_keys import post_keys
+                    typing = runner.submit(post_keys, app.pid, key_script[:seconds * 10], header[4], scale)
+                if build_setting and scene == "log":
+                    from p4_keys import publish_log_appends
+                    typing = runner.submit(publish_log_appends, folder / "inputs.bin", seconds * 10, header[4], scale)
                 sleep_to(header[4] - int(.35 / scale), scale)
                 if seconds in (BLOCK_SECONDS, 60):
                     begin = snapshot()
                 sleep_to(header[5], scale)
                 if seconds in (BLOCK_SECONDS, 60):
                     end = snapshot(end=True)
+                external_events = typing.result(timeout=3) if typing is not None else None
                 (folder / "sampled").touch()
                 if app.wait(timeout=20):
                     raise RuntimeError(f"Lab exited unsuccessfully: {folder}")
@@ -165,7 +178,7 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
         raise ValueError("effective Lab configuration mismatch")
     phase = any("p23_refresh_phase" in line for line in lines)
     unsupported = any("GPUI_FAST_REFRESH_SLOT_COALESCE unsupported" in line for line in lines)
-    if phase != (arm == "B" and not legacy) or unsupported != legacy:
+    if phase != (arm == "B" and not legacy and not build_setting) or unsupported != legacy:
         raise ValueError(f"unexpected phase source: phase={phase}, unsupported={unsupported}")
     events = []
     counts = Counter()
@@ -180,7 +193,7 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
         raise ValueError("Metal display sync was not continuously enabled")
     if not counts["draw"] or not counts["attempt"]:
         raise ValueError("missing timed draws/present attempts")
-    if scene != "idle":
+    if scene in ("drag", "scroll"):
         ledger = (folder / "inputs.bin").read_bytes()
         result["input_posts"] = struct.unpack_from("<12Q", ledger)[6]
         try:
@@ -197,6 +210,18 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
     if max(map(abs, offsets)) > .020:
         raise ValueError(f"CPU boundary skew {offsets}")
     cpu = float(user) + float(system)
+    elapsed = (int(stop) - int(start)) * scale if build_setting else seconds
+    if not elapsed > 0:
+        raise ValueError("invalid process CPU interval")
+    if build_setting:
+        from p4_keys import latency_metrics
+        if scene in ("typing", "log"):
+            result.update(latency_metrics(lines, scene, seconds, header, scale, distribution,
+                                          external_events, (int(start), int(stop))))
+        elif scene == "idle":
+            # Cadence is measured independently of input in the focused idle scene.
+            result["input_posts"] = counts["committed"]
+        result["cpu_ms_per_build"] = 1000 * cpu / counts["draw"]
     if hardware:
         result["hardware"] = block_counters(lines, app.pid, header[4:6], scale, result["input_posts"], cpu)
         if result["hardware"]["energy_status"] != "available":
@@ -205,14 +230,14 @@ def capture(tools, folder, scene, driver, arm, seconds, legacy=False, observer=T
                   common_sha256=digest(common), observed_phase=phase,
                   forced_legacy=legacy, counts=dict(counts), cpu_user_s=float(user),
                   cpu_sys_s=float(system), cpu_boundary_offsets_s=offsets,
-                  cpu_per_attempt=cpu/counts["attempt"], cpu_s_s=cpu/seconds,
+                  cpu_per_attempt=cpu/counts["attempt"], cpu_s_s=cpu/elapsed, elapsed_s=elapsed,
                   builds_s=counts["draw"]/seconds)
     if seconds in (BLOCK_SECONDS, 60):
         try:
             harness = [os.getpid()]
             if obs:
                 harness.append(obs.pid)
-            if scene != "idle" and driver == "regular":
+            if scene in ("drag", "scroll") and driver == "regular":
                 feeder = motion_feeder(lines, begin, end, app.pid, tools / "p2-motion-feeder")
                 harness.append(feeder["pid"])
                 result["input_driver"] = feeder

@@ -25,7 +25,8 @@ typedef struct {
 static P2Arrival p2arrivals[P2_CAP];
 static unsigned p2arrived;
 // Read the process CPU counters at the same Mach boundaries used by SCK.
-static bool p23measure, p23idle, p23instructions;
+static bool p23measure, p23idle, p23instructions, p4passive;
+static uint64_t p4_observed_appends;
 typedef struct {
   int flavor, error, v6_error;
   uint64_t instructions, cycles, energy_nj, end_tick;
@@ -224,6 +225,8 @@ static int p2control(unsigned action, NSWindow *win) {
     p23measure = [NSProcessInfo.processInfo.environment[@"RUSTUI_P23_MEASURE"] isEqualToString:@"1"];
     p23instructions = [NSProcessInfo.processInfo.environment[@"RUSTUI_P23_INSTRUCTIONS"] isEqualToString:@"1"];
     p23idle = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"] isEqualToString:@"idle"];
+    NSString *scene = NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"];
+    p4passive = [scene isEqualToString:@"typing"] || [scene isEqualToString:@"log"];
     p2wheel = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_SCENE"]
         isEqualToString:@"scroll"];
     p2regular = [NSProcessInfo.processInfo.environment[@"RUSTUI_P2_DRIVER"]
@@ -274,19 +277,35 @@ static int p2control(unsigned action, NSWindow *win) {
   }
   if (!p2log)
     return 0;
+  if (action == 14) {
+    if (!p2started || !p4passive) return 250;
+    double seconds = (double)((int64_t)mach_absolute_time() - (int64_t)p2log[4]) / p2ticks;
+    if (seconds >= p2duration || p4_observed_appends >= (uint64_t)llround(p2duration * 10.))
+      return 250;
+    // A scheduled edge can wake Lab before the publisher. Retry that same
+    // unobserved edge instead of advancing to the next append interval.
+    double edge = (p4_observed_appends + .5) / 10.;
+    return (int)ceil(fmax(1., (edge - seconds) * 1000.));
+  }
+  if (action == 13) {
+    if (!p2started || !p4passive || mach_absolute_time() >= p2log[5]) return 0;
+    p4_observed_appends = atomic_load_explicit(
+        (_Atomic uint64_t *)&p2log[6], memory_order_acquire);
+    return (int)p4_observed_appends;
+  }
   if (!p2started) {
     if (![[NSFileManager defaultManager]
             fileExistsAtPath:[p2dir stringByAppendingPathComponent:@"ready"]])
       return 1;
     p2started = true;
-    if (!p23idle && !p2wheel && !g5_native_post(3, 0, 132, 132))
+    if (!p23idle && !p4passive && !p2wheel && !g5_native_post(3, 0, 132, 132))
       abort();
     p2log[4] = mach_absolute_time() + (uint64_t)((p23measure ? 3. : 1.) * p2ticks);
     p2log[5] = p2log[4] + llround(p2duration * p2ticks);
     if (p23measure) {
       p23scheduleCpu(p2log[4], p2log[5]);
     }
-    if (!p23idle && p2regular)
+    if (!p23idle && !p4passive && p2regular)
       p2startFeeder((unsigned)llround(p2duration * 120.));
   }
   uint64_t now = mach_absolute_time();
@@ -314,11 +333,11 @@ static int p2control(unsigned action, NSWindow *win) {
       [p2feeder waitUntilExit];
       if (p2feeder.terminationStatus != 0) abort();
     }
-    if (!p23idle && !p2wheel)
+    if (!p23idle && !p4passive && !p2wheel)
       g5_native_post(4, 0, 132, 132);
     return 0;
   }
-  if (!p23idle && !p2regular && now >= p2log[4] && now < p2log[5])
+  if (!p23idle && !p4passive && !p2regular && now >= p2log[4] && now < p2log[5])
     p2post(p2motionPacket(++p2count, now), false);
   return 1;
 }

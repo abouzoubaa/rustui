@@ -82,7 +82,7 @@ int g5_native_post(unsigned kind,uint64_t version,double x,double y){
  if(!enabled())return 0;
  NSWindow *window=NSApp.keyWindow ?: NSApp.mainWindow; if(!window)return 0;
 #ifdef P2_MOTION_DRIVER
- if (kind==11 || kind==12) return p2control(kind,window);
+ if (kind==11 || kind==12 || kind==13 || kind==14) return p2control(kind,window);
 #endif
  if (kind == 10) {
   unichar code = (unichar)x;
