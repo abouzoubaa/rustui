@@ -105,7 +105,7 @@ Drag used fewer instructions per built frame while building about 15 more frames
 
 Each shown position comes from the geometry in a committed draw joined to its positive Metal presentation timestamp. Latency starts at the native input post for the position shown. Motion intervals span consecutive changes in shown position. Missed slots are the sum of rounded 120 Hz intervals minus one per gap, floored at zero, between the first and last change in each block. Step distances are measured between all consecutive presented positions, including repeats. The 2× drag script moves diagonally and the scroll script advances two device pixels per input.
 
-The earlier independent screen oracle had zero failures in 25,750 images across both arms and workloads. It used an earlier executable. The final blocks checked submitted geometry and presentation order. Pixel correctness on this exact executable remains unverified. Local raw captures, per-pair qualifications and the frozen binary hashes are under `target/headstart/p2-3b/final-bounded/captures/`.
+After the timed blocks, the screen oracle checked the same frozen Lab, native helper and screen observer against the saved SHA-256 manifest. Four 60-second captures had zero failures across 25,835 images: drag A 6,121, drag B 6,600, scroll A 6,394, and scroll B 6,720. These separate captures supply the screen-correctness result for the exact measured executable. The earlier build independently passed 25,750 images. Local raw captures, per-pair qualifications and the frozen binary hashes are under `target/headstart/p2-3b/final-bounded/captures/`.
 
 ## Retired instructions per operation, 29 November 2026
 
