@@ -1,0 +1,846 @@
+--- a/vendor/gpui-fast-0.1.14/src/fast/change_present.rs
++++ b/vendor/gpui-fast-0.1.14/src/fast/change_present.rs
+@@ -9,9 +9,9 @@
+     #[cfg(rustui_p2_motion_diagnostics)]
+     {
+         static DISABLED: OnceLock<bool> = OnceLock::new();
+-        if *DISABLED.get_or_init(|| {
+-            std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1")
+-        }) {
++        if *DISABLED
++            .get_or_init(|| std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1"))
++        {
+             return false;
+         }
+     }
+@@ -33,19 +33,42 @@
+ }
+ #[derive(Default)]
+ struct Surface {
++    phase: Option<Instant>,
+     last: Option<Instant>,
+     built: Option<Instant>,
+     build_lease: bool,
+     version: Option<u64>,
++    newest_waiting: Option<u64>,
+     pending: Option<Instant>,
+ }
+ impl Surface {
++    // The observed timestamp and the admission timestamp share a monotonic clock.
++    // Euclidean division also handles a Metal callback predicting a future edge.
++    fn next_edge(&self, last: Instant, period: Duration) -> Option<Instant> {
++        let Some(anchor) = self.phase else {
++            return last.checked_add(period);
++        };
++        if period.is_zero() {
++            return None;
++        }
++        let delta = if last >= anchor {
++            last.duration_since(anchor).as_nanos() as i128
++        } else {
++            -(anchor.duration_since(last).as_nanos() as i128)
++        };
++        let nanos = period.as_nanos() as i128;
++        let remaining = (nanos - delta.rem_euclid(nanos)).try_into().ok()?;
++        last.checked_add(Duration::from_nanos(remaining))
++    }
++
+     fn before_build(&mut self, now: Instant, period: Duration) -> bool {
+-        self.pending = self
+-            .built
+-            .or(self.last)
+-            .and_then(|last| last.checked_add(period))
+-            .filter(|due| *due > now);
++        self.pending = (if self.phase.is_some() {
++            self.built.max(self.last)
++        } else {
++            self.built.or(self.last)
++        })
++        .and_then(|last| self.next_edge(last, period))
++        .filter(|due| *due > now);
+         if self.pending.is_none() {
+             self.built = Some(now);
+             self.build_lease = true;
+@@ -55,7 +78,7 @@
+         }
+     }
+     fn consume_build(&mut self, now: Instant, period: Duration, version: u64) -> u8 {
+-        if std::mem::take(&mut self.build_lease) {
++        if std::mem::take(&mut self.build_lease) && self.phase.is_none() {
+             if self.version.is_some_and(|v| version <= v) {
+                 1
+             } else {
+@@ -66,13 +89,23 @@
+         }
+     }
+     fn admit(&mut self, now: Instant, period: Duration, version: u64) -> u8 {
++        if self.phase.is_some() {
++            if self.newest_waiting.is_some_and(|waiting| version < waiting) {
++                return 1;
++            }
++            if self.version.is_none_or(|submitted| version > submitted) {
++                self.newest_waiting = Some(version);
++            }
++        } else {
++            self.newest_waiting = None;
++        }
+         if self.version.is_some_and(|v| version <= v) {
+             self.pending = None;
+             return 1;
+         }
+         if let Some(due) = self
+             .last
+-            .and_then(|last| last.checked_add(period))
++            .and_then(|last| self.next_edge(last, period))
+             .filter(|due| *due > now)
+         {
+             self.pending = Some(due);
+@@ -82,6 +115,7 @@
+         0
+     }
+     fn submitted(&mut self, now: Instant, version: u64) {
++        self.newest_waiting = None;
+         self.last = Some(now);
+         self.version = Some(version);
+         self.pending = None;
+@@ -90,6 +124,7 @@
+ #[derive(Default)]
+ struct State {
+     surfaces: HashMap<(WindowId, u64), Surface>,
++    clocks: HashMap<WindowId, (u64, Option<Instant>)>,
+     periods: HashMap<WindowId, Duration>,
+     timers: HashSet<WindowId>,
+     causes: HashMap<WindowId, u8>,
+@@ -97,6 +132,90 @@
+ fn state() -> &'static Mutex<State> {
+     static S: OnceLock<Mutex<State>> = OnceLock::new();
+     S.get_or_init(Default::default)
++}
++/// Opt-in independently of the shipping latency profile.
++pub fn fast_refresh_slot_requested() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var("GPUI_FAST_REFRESH_SLOT_COALESCE").as_deref() == Ok("1"))
++}
++pub fn fast_refresh_slot_source(window: WindowId, metal: bool) {
++    if !fast_refresh_slot_requested() {
++        return;
++    }
++    if metal {
++        state().lock().unwrap().clocks.insert(window, (0, None));
++    } else {
++        eprintln!("GPUI_FAST_REFRESH_SLOT_COALESCE unsupported: no Metal display-link phase");
++    }
++}
++pub fn fast_refresh_slot_reset(window: WindowId) {
++    if !fast_refresh_slot_requested() {
++        return;
++    }
++    if let Some((generation, phase)) = state().lock().unwrap().clocks.get_mut(&window) {
++        *generation += 1;
++        *phase = None;
++    }
++}
++pub fn fast_refresh_slot_generation(window: WindowId) -> Option<u64> {
++    if !fast_refresh_slot_requested() {
++        return None;
++    }
++    state()
++        .lock()
++        .unwrap()
++        .clocks
++        .get(&window)
++        .map(|clock| clock.0)
++}
++pub fn fast_refresh_slot_observe(window: WindowId, generation: u64, timestamp: f64, host: f64) {
++    let received = Instant::now();
++    let delta = timestamp - host;
++    if !delta.is_finite() || delta.abs() > 0.5 || timestamp <= 0.0 {
++        return;
++    }
++    let span = Duration::from_secs_f64(delta.abs());
++    let anchor = if delta >= 0.0 {
++        received.checked_add(span)
++    } else {
++        received.checked_sub(span)
++    };
++    let Some(anchor) = anchor else {
++        return;
++    };
++    let mut state = state().lock().unwrap();
++    if let Some((current, phase)) = state.clocks.get_mut(&window)
++        && *current == generation
++        && phase.is_none_or(|last| anchor > last)
++    {
++        if phase.is_none() && crate::fast_latency_enabled() {
++            crate::fast_latency_config(window, "p23_refresh_phase", [0.; 4]);
++        }
++        *phase = Some(anchor);
++    }
++}
++
++impl State {
++    fn surface_cadence(
++        &mut self,
++        window: WindowId,
++        surface: u64,
++        now: Instant,
++    ) -> (&mut Surface, Duration) {
++        let period = self
++            .periods
++            .get(&window)
++            .copied()
++            .unwrap_or(Duration::from_secs_f64(1. / 60.));
++        let phase = self
++            .clocks
++            .get(&window)
++            .and_then(|clock| clock.1)
++            .filter(|at| now.saturating_duration_since(*at) < Duration::from_millis(500));
++        let s = self.surfaces.entry((window, surface)).or_default();
++        s.phase = phase;
++        (s, period)
++    }
+ }
+ /// Diagnostic bit mask: input=1, binding=2, visible colours=4; zero=other.
+ pub fn fast_note_frame_cause(w: WindowId, cause: u8) {
+@@ -127,15 +246,9 @@
+         return true;
+     }
+     let mut s = state().lock().unwrap();
+-    let period = s
+-        .periods
+-        .get(&w)
+-        .copied()
+-        .unwrap_or(Duration::from_secs_f64(1. / 60.));
+-    s.surfaces
+-        .entry((w, surface))
+-        .or_default()
+-        .before_build(Instant::now(), period)
++    let now = Instant::now();
++    let (surface, period) = s.surface_cadence(w, surface, now);
++    surface.before_build(now, period)
+ }
+ pub(crate) fn before_build(window: &Window, cx: &mut App) -> bool {
+     configure(window, cx);
+@@ -160,16 +273,9 @@
+     };
+     let version = crate::fast::present_order::scene_version(w);
+     let mut s = state().lock().unwrap();
+-    let period = s
+-        .periods
+-        .get(&w)
+-        .copied()
+-        .unwrap_or(Duration::from_secs_f64(1. / 60.));
+-    let reason =
+-        s.surfaces
+-            .entry((w, surface))
+-            .or_default()
+-            .consume_build(Instant::now(), period, version);
++    let now = Instant::now();
++    let (cadence, period) = s.surface_cadence(w, surface, now);
++    let reason = cadence.consume_build(now, period, version);
+     if reason != 0 {
+         crate::fast_latency_config(
+             w,
+@@ -234,8 +340,9 @@
+     true
+ }
+ pub(crate) fn close(w: WindowId) {
+-    if fast_coalesce_enabled() {
++    if fast_coalesce_enabled() || fast_refresh_slot_requested() {
+         let mut s = state().lock().unwrap();
++        s.clocks.remove(&w);
+         s.surfaces.retain(|(id, _), _| *id != w);
+         s.periods.remove(&w);
+         s.causes.remove(&w);
+@@ -245,6 +352,59 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn refresh_slots_consume_the_latest_input_once_across_boundaries() {
++        let t = Instant::now();
++        let p = Duration::from_millis(8);
++        let early = Duration::from_micros(100);
++        // CAMetalDisplayLink can announce an edge ahead of the first input.
++        let mut base = Surface {
++            phase: Some(t + 2 * p),
++            ..Default::default()
++        };
++        let mut overlay = Surface {
++            phase: Some(t + 2 * p),
++            ..Default::default()
++        };
++        assert!(base.before_build(t + p - early, p));
++        assert_eq!(base.consume_build(t + p - early, p, 1), 0);
++        base.submitted(t + p - early, 1);
++        assert!(base.before_build(t + p, p)); // one tick later, not one period later
++        assert_eq!(base.consume_build(t + p, p, 2), 0);
++        base.submitted(t + p, 2);
++        assert!(!base.before_build(t + p + early, p));
++        assert!(overlay.before_build(t + p + early, p));
++        assert_eq!(overlay.consume_build(t + p + early, p, 1), 0);
++        overlay.submitted(t + p + early, 1);
++        // Two newer versions arrive in the same slot. The timer reads live state.
++        assert_eq!(base.admit(t + 2 * p - early, p, 3), 2);
++        assert_eq!(base.admit(t + 2 * p - early, p, 4), 2);
++        assert_eq!(base.admit(t + 2 * p - early, p, 2), 1); // stale paint cannot cancel the timer
++        assert_eq!(base.admit(t + 2 * p, p, 3), 1); // version 4 superseded 3
++        assert_eq!(base.pending, Some(t + 2 * p));
++        assert!(base.before_build(t + 2 * p + early, p));
++        assert_eq!(base.consume_build(t + 2 * p + early, p, 4), 0);
++        base.submitted(t + 2 * p + early, 4);
++        assert_eq!(base.admit(t + 3 * p, p, 4), 1);
++        assert_eq!(base.admit(t + 4 * p, p, 3), 1);
++        assert_eq!(base.version, Some(4));
++        assert_eq!(overlay.version, Some(1));
++    }
++
++    #[test]
++    fn a_build_crossing_a_refresh_charges_the_submission_slot() {
++        let t = Instant::now();
++        let p = Duration::from_millis(8);
++        let mut s = Surface {
++            phase: Some(t),
++            ..Default::default()
++        };
++        assert!(s.before_build(t + p - Duration::from_micros(1), p));
++        assert_eq!(s.consume_build(t + p, p, 1), 0);
++        s.submitted(t + p, 1);
++        assert!(!s.before_build(t + p + Duration::from_micros(1), p));
++        assert!(s.before_build(t + 2 * p, p));
++    }
+     #[test]
+     fn prebuild_admission_preserves_independent_overlay_and_pending_dirty() {
+         let now = Instant::now();
+--- a/vendor/gpui-fast-0.1.14/src/gpui.rs
++++ b/vendor/gpui-fast-0.1.14/src/gpui.rs
+@@ -417,7 +417,8 @@
+ #[doc(hidden)]
+ pub use fast::change_present::{
+     fast_any_change_enabled, fast_coalesce_enabled, fast_note_frame_cause, fast_surface_admit,
+-    fast_surface_build_admit, fast_surface_submitted,
++    fast_surface_build_admit, fast_surface_submitted, fast_refresh_slot_generation, fast_refresh_slot_observe,
++    fast_refresh_slot_requested, fast_refresh_slot_reset, fast_refresh_slot_source,
+ };
+
+ #[path = "fast/g5_profile.rs"]
+--- a/vendor/gpui-fast-0.1.14/.cargo-checksum.json
++++ b/vendor/gpui-fast-0.1.14/.cargo-checksum.json
+@@ -1 +1 @@
+-{"files":{"Cargo.lock":"5f252274c2d2d9a743d690df450335fdc72dd9e12aeb4dc2626c449b19081d8a","Cargo.toml":"26bca40a7e3bb2c68a06bc6cc00fecc88505af7a408ef322ede48f31a550b365","Cargo.toml.orig":"ccd9604b199cbfd47941e65ac14e00b8700338e40d6a6abf62909640a0562cb9","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"8f95eb732a7b705fe332543acb540229b751fed1a50825fdc59715694af4f71d","build.rs":"f8d5f6a3b835583e479ed84a12fd80572e2bac0283534f3cbc1c6fff19bc14d9","resources/windows/gpui.manifest.xml":"00bce21693c57d15d1a15f1d8814206d9dd80389bbf63ce5a8f3b364891232b6","resources/windows/gpui.rc":"eb3efc3b6af498552a0dd67f69d58e1a53e49155dfe90e4649478ec64dbd6af6","src/_accessibility.rs":"bcdeb209fa6309f5c507d9e8918235e75c18751c1985d0ebed632de643d7ea2e","src/_ownership_and_data_flow.rs":"4edbde237dc322ceac8969028811fd30d87a8bd108475a642c4fb961b2770258","src/action.rs":"d2f7236ab0d2085021391b3826f401865218a0e7790f759a7099d22f2ce7a4fa","src/app.rs":"1aff412dd154694b967d51745ee8fe2b2fbe1811b4e3fd55064a854b6d9c4ce3","src/app/async_context.rs":"ecf9c43fe3e0fc018694dbef1abc9b8a3d5de72d52529068e83da60e02dd0d74","src/app/bench_context.rs":"2fe59222d05a2dead8cf3e12ed00f61e90362f7a04cadc468e1ef9b08f7c8e47","src/app/context.rs":"66f967fb132e67ab415ee2d05f09a9a953533d185dd6e13cfef5ce1015d1d090","src/app/entity_map.rs":"eeb767b821328b054fd6ff50c260638f4dac8b73224a353bbccd13b1dfec3ab1","src/app/headless_app_context.rs":"11f273fc2aeda076cb40b49b5a658d7ea2be50f72d3fe56524b2e78f7a04bc15","src/app/test_app.rs":"b911a8e2568554588ddad12ee890a40eb992494826d12a28f2e55ea7e5f264cf","src/app/test_context.rs":"7d41bf71b3d3ea955ab1233722c61da1e1d7936eb1a2ede942b555abba1f5a1c","src/app/visual_test_context.rs":"726059d7f5f963210d97ab874f36a3fb273f0b8a05622389bbbc31a65cd64ea2","src/arena.rs":"262e6403f8fa505592dddb674028f43c0e41beb1f51aa97e37c917215052580b","src/asset_cache.rs":"cc1eb306523094d2d9a0e15538ce9a4fe29408288bd73e27781ea9a92c1b059e","src/assets.rs":"44e116678b8b351ecb7fb45a3163b58288d551fbc72049ddc7a8d255d589bcff","src/bench.rs":"5a4f4a9a2a6f2102fabd175c11eb2b9d6ebaa7062f92102c4f97016274a05b2d","src/bounds_tree.rs":"c3da5abcd110191eea8b7b73a88bb8d1fd89251549e889c9cd42d1a7857a1b4c","src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/colors.rs":"94b3e7a49d181ad1a2d4cd750ec06de6c773da0cd7ca7ad5e5681798846bafaf","src/debug_overlay.rs":"c5bdef757b2ce28d4b1e584ba2dbaf988df106057bedab23c185b61451425cf4","src/element.rs":"8b4ba648ff12ee8f91a07d353529d9ae29d2360481dacbea23f8fb3ce23f353a","src/elements/anchored.rs":"5b3b476f2e388f73cb1c24d1ce84032d26f715309d3a17ca4180f0fb1f9a294a","src/elements/animation.rs":"7b0dde3c811bf1062e532395f5c8f5b76acb10bfe95cf875ba0e5d6c5dc41c9f","src/elements/canvas.rs":"3e09646e725d31c10a88be290c146d6a6e829e0be173e6bc82c138461668e646","src/elements/container_query.rs":"7e72aab18967e7e16ebbe38c535caf2ac6f881a62cf9f6045922fbeb8a06df07","src/elements/deferred.rs":"86681b4f9dc1c717fcad67ff75e9d2f983c74560fd32a368502bd85346b7b08b","src/elements/div.rs":"a3bed6103f08d75c42322eee530696e930c04f5a554a8c417d9ec6a8ca2633a0","src/elements/image_cache.rs":"7d3586c6e4d5b52a03e1a205daf740e802888f489f805656b0c2d0063086d801","src/elements/img.rs":"1e53a2531f87ff6763ab8c4ce4324a4291e85cb2389b23d573c768f171b87a6c","src/elements/list.rs":"9b156ac1988ffef9d0ef8351318f1fd6457af43dc66a771f6edbdecf24136e72","src/elements/mod.rs":"28dffa24bfff0fd1feaf79645e13a62216efcb62ac6ae2c457ad6ae4a781db9a","src/elements/surface.rs":"f2ec6f75528c2e9116255303fc7bb7c79cefc3fcae52f5bb64bc13e171cbb2fb","src/elements/svg.rs":"ab5412945c36fd0087e95a1544d610cf9308e906b3059835b4c49f98f4b9279e","src/elements/text.rs":"10eafa86282d74c0060b8cb936a0421c6cb48ee016f65c406b88868f28e3d75d","src/elements/uniform_list.rs":"6eb3b0cbcda0f013bc94b84faef227133eb3b28b46e76082672abbd74cc9d43d","src/executor.rs":"b13aff39d4731ef657f9f91b4870f2bcf0bccc8433499ae6370ef1875ff00e12","src/fast/a11y.rs":"9b412faf0ad10e257c27e3da672ada1e92391249c7f2e79b6159f6843758c489","src/fast/bounds_tree.rs":"f39b07358e8921b734da1824f8a81ab76b63f1e57713e4bbe2b5eb5ae6f3c73d","src/fast/change_present.rs":"004d0d559e149d18b3f81ef3125f3f10c11fe587b9975963093401c26b6091a2","src/fast/composition.rs":"e88967e0d2c0d16d828a14bbfa80174a48fbe0ecba309e9ebf3c82373f73276d","src/fast/damage/declared.rs":"4be5bbdbd4d30475b844080ec14602d262b31c5370d8968ec5fdb1c95c3c9627","src/fast/damage/mod.rs":"b74e7f1d194df7aab9b451e5a0f015c4ee007219b10c96ad4a4dd95b0b13ac6a","src/fast/damage/replay.rs":"b429d1d18c38cb1c9a9a0e8496256ef7f7cf5847b1b386c8a7febea61b272341","src/fast/damage/scroll.rs":"fd166c61a3aa51dd827be3638ab29abdc35a4d1e0a5860256e1b3b16d420683a","src/fast/dependencies.rs":"3cfba2c1e39d0c2cf422d32b8bf39e3993e8975b727c215146745c7536006b3f","src/fast/dispatch.rs":"aa1c5854d228502a509605594a9782044f2cb94d43db7a95c01858e405f67c68","src/fast/dynamic_textures.rs":"90d38e0d91f06f702bd29f4dce9b2977ef6a577b9634e0ee1951a67eba914aa8","src/fast/edit_present.rs":"06fc000ea08f509e16e3c6a42ea1fb1f32922f9ced75276c0d4d79963bfc70d2","src/fast/em_metrics.rs":"e3ceeba56f365edd5cb99da0a6bedf0e6e57a09ffa5db1da89982ae2cabe0a74","src/fast/frame_pacing.rs":"f96aed6842ea18845fd9bbb88895f017eb65d8ff52102ce40ee33d623b6d1384","src/fast/frame_recorder.rs":"d601fba89f5ebd7fba7b335ecddda1344d21cfba19981bb1ab92be7c67856cbe","src/fast/g5_profile.rs":"6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5","src/fast/global_id.rs":"71212dd80362e75dc38908e6e9f723c1190be02afc7bcd97ffec07f8a87a6e4d","src/fast/glyphs.rs":"4684b1689afe5def67af528719cbc168e70831b2555293cd06108ceedfe162f2","src/fast/immediate_present.rs":"9e8c041303cb04ceff580a551250634d06d58411780a300c3378df7006945f39","src/fast/input_latency.rs":"0e2fa8a0f441276398c09bae5c3dd9ca32458fe37a88f566df20f1769ecaf028","src/fast/interactive_text.rs":"4b365ac4a57ae910ae444b726dd9485e518d688a67aebd89bc250d4e80ec0747","src/fast/interactivity.rs":"1e8daad36877117ed1385cedf199e21e6a0e6256f1bba5445a51fab31a1ba906","src/fast/latency_breakdown.rs":"51141e4611389f336409f8a9961e16162a2a070829d78a32382aa959c4b688fc","src/fast/layers/background.rs":"3e8ebd61a96099e4a04c80854ec46ded7db3b82c3769a2d5f2e0ec456afe8a39","src/fast/layers/hover_freeze.rs":"f42f641fc9cf7616e07f836fe1872d2a4341095a58797bf7c3ceb97f9492a031","src/fast/layers/input.rs":"a3b8bb6f880e2193592c7aeff62a3bbdf3f7a536f5d27414c6e2967956a34cf1","src/fast/layers/invalidate.rs":"1f8ca6bf3ade856ec2cfd6d937ac02e67005c220161bd15280ed2593c2b084d3","src/fast/layers/lists.rs":"f8a6c22cb3e12490a5579f828483199003112437bb8d2cf32b136dcd867a5aba","src/fast/layers/mod.rs":"0e3437497f6eb5ba8d4df09464302a3ed616a9bfc037cda88c4d1d5ee968381c","src/fast/layers/overlay.rs":"b56764a7c1be0758de2e4a08ec56f4fe9beb6a948aef531da98d8afade035acc","src/fast/layers/paint.rs":"33b8a1050f93327a9f6171f66f826d53de456bc0b83471ab8ee63a8910dc6916","src/fast/layers/policy.rs":"42e6d9ee48316ca0bd99854bcbffb0f51bdd79805b0096366e530c5a03020fe5","src/fast/layers/record.rs":"79ac7c837daf73544ce8ac7ea0b3f266ea3cfe9e3eac0ae2894f5eee93ad4be9","src/fast/layers/reuse.rs":"73145d100f11d2a2f9d66fd35dca90803babffcb0e2c10b65cd77868e0f556bf","src/fast/layers/scene.rs":"72ffe6268d28606a26151dda28bb260d8d4ce0c27bcf7686619f04ea5bc32acf","src/fast/layers/scroll_to_bottom.rs":"3f125ddecd3c11f30387621bd4f4a4613faaad3ca8532e1544eda9b35a3ae236","src/fast/layers/tiles.rs":"362c7e230bd9cbdf1207bd913148946f074854ba88111e70eec4a357d9172a76","src/fast/layers/verify.rs":"c8e80b565be408a940cc2969d65c1293d73ab30208cd432a45b1bedc3dc58128","src/fast/layers/wheel.rs":"5ecdaeb965b295632b25311f1f9e751d72237536ec6367198f8a290201eac20a","src/fast/layers/work.rs":"d5f999999adede8a0d37a2487f428780670303873bbe7aa1516a942a0e81a7ac","src/fast/layout.rs":"65bcbd49c784363b25c67b9e536c48ac9f741e170f0160a1e822ebf1b543d3c5","src/fast/layout_bounds.rs":"b9d5bc8950bd339eb96423864cf680255b2ceb7db47523ab5127b2d5a62674b4","src/fast/layout_key.rs":"7cf3e633429536a2c322a28d42c3bd68be8c4eef10ce25afba6faef9499d7c5d","src/fast/line_break.rs":"94e8252f8086d6ce3f02f733cc6b06a07eeb55491c87c5b119ae32c5811556fa","src/fast/misc/mod.rs":"07f7e3431c8e6474ba5fcf898187266c62cf0c3a28af6e757fd0c26ecc725073","src/fast/misc/system_power.rs":"cf7ec626c65579abf4c43b237de6904fefe31874c2eda029c23d0f444c8eb8cf","src/fast/misc/touch_fling.rs":"0bc60cd91cd4d18969dcd85498f8f428e5f1beb26e1560588e03813f28dd869a","src/fast/mod.rs":"7a208082b494ee90755fa6753edd630556443381316805801e73f6556378e4a6","src/fast/native_budget.rs":"767425abab99f71cc5c2846c96c3b2cf381cda3788be2341974dbd347054d2e7","src/fast/native_scheduler.rs":"0be9e3890d459a06a43a147d944f00e8947545636c0d598220080bd2bf848b67","src/fast/number_shaping.rs":"9b61e343e7a706d3aafbbf4e96f5d019e13f805e6f75f951a64aede73cc6d8c3","src/fast/owner_present.rs":"9fab423ea5d393ac356d6081d63d7ed88ae609165a79f3fa444bffb5fc48c932","src/fast/p2_work.rs":"7c7f9d08ba15516207306c92f4a843ceedcad2c2eca60026f77de4ee1a0fe794","src/fast/path_cache.rs":"b7e988864c8e687685b93d0bf73acc12d41900498913ad528313ef09ce103c1e","src/fast/present_hint.rs":"7d9c9c2842315f4520049eeba5a2a0d8e3eaa95628a1b1a827a564f41a9a126b","src/fast/present_order.rs":"167ba067eb74acda40da2114f7275aed66059cf63080692f3cdd2094ed77acb9","src/fast/retained.rs":"b8ccfee21ed8d6091a318e26051e00d67e7da37b31caa82b624b597fea919096","src/fast/rounded_clip.rs":"d80d082a83591b472225fcc821c2ed8ffa27ec29efc82b12c3d3cf77006a8b19","src/fast/rounded_clip_fixtures.rs":"40f7c2d9d3c90017308c4f264e734ef0a6fea019324eae9ba1c13bbc5421b364","src/fast/rounded_clip_scene.rs":"a779c2eefdef99109bc31ff5e222b7f63f9dadd7f5579f1aba0562ca05e89c7c","src/fast/scene.rs":"fb400484196556865f314ed19201fd3dc8d9fd17086082e6c7c5b21684caf83e","src/fast/splice.rs":"ce9570877ebd32bbd6d765f0581aafff1b2be87e62dd0cc6b030ba2ea8727053","src/fast/stats.rs":"2213fa204e4810257038b6eb87e036da46fd3490179f2f1b393b79b674d6421e","src/fast/tab_stop.rs":"4720ea84fe4baa6d16a983beac408e99eddbd5112a70ebc7aaf1618e8fa7ad2b","src/fast/tests/a11y.rs":"038c86e7f6f3ef717be82c759c42f80bc04675bdbbf8998730054973b46b485d","src/fast/tests/cached_layout.rs":"aef7c09673aaf5cb03a37ed777efd4b4254df5d44aec02d246b115b21eba2be5","src/fast/tests/dependencies.rs":"131164fada000e865db0a14855e4eab5446f89b45e70a1904414408cd0cdb6b0","src/fast/tests/dispatch.rs":"3b06a195930b698efb0a099016a1f41302c6f93e3bb34c03cbb7559835b215ac","src/fast/tests/dynamic_textures.rs":"77587008d6f6f4d24290eddf1d2f8f4faeb38c64dcb423d907fc95f5d203c31a","src/fast/tests/em_metrics.rs":"ee715b45a547ecd49b3c8573d1bf90c192e40f3880495d712afee408a5d667d1","src/fast/tests/global_id.rs":"d734a0982c17f27d72c64704cb780fcb3961fcccde515357c1435bd3b89aa33e","src/fast/tests/interactive_text.rs":"78a0b5f7b21a77ebb19c40eb38a145027ae365dab7f242226ec0602ca283dcb5","src/fast/tests/layers.rs":"5f2fa1ab72f6ead52df54eb35a8d4d1abbb4dd35d20e9dc53ab52e41911b4b03","src/fast/tests/layers_lists.rs":"bf5a4d1031166e2d97aa549083f38d08fbe8223efe4867683e1c2879f01a7baa","src/fast/tests/layers_oracle.rs":"ff28ee326fccca43f6d3a04bf7f3d76693ee0d09e6096c3101fabdc1177f35e6","src/fast/tests/layout.rs":"59c264ee686a82e423f9bfdf13f0237212257f5763b84940cb666be0a5b32406","src/fast/tests/misc/mod.rs":"fab764d2251093b6d0c37340341e49bd6683cff2813cb0bf7f778069687291a0","src/fast/tests/misc/system_power.rs":"9fab23d3a8f9cb88212dcbb0fd60773693e29bd8229a25ac6e06697b8d6f3643","src/fast/tests/misc/touch_fling.rs":"53ba3448532f902887915df918b4bb075f6f3bbd83339d1701ac0f88ca0bac08","src/fast/tests/mod.rs":"4c85497560345357513aa676977dd3eb2456a77353b93aaaafbf6eb1512d3865","src/fast/tests/number_shaping.rs":"36a705b368b098ab90abe852daf9b105bf40a297a1d3a10b38c53f082d7055ff","src/fast/tests/oracle.rs":"4e2c4f8ec0241e53964176b2ea394a5d5c178fe2e95e5068d26f48667bc12804","src/fast/tests/path_cache.rs":"25339c06e4f2749ad9e44b1655bd6e5eaabf77fe1651d366576a8a24d8268cb9","src/fast/tests/retained.rs":"50cf55cbb668eb38fd37e7304835716a1ebc51440399565c77d703830845e82c","src/fast/tests/retained_bench.rs":"0b3ff42cdea7523fe547f46e67264b14b411580f18cd88dbb4bb6ec60c315943","src/fast/tests/scene_order.rs":"fa64729ea8e31b8cbbb3ee380f39aede0d7258872d0de81c6941e716899a39ac","src/fast/tests/scroll_to_bottom.rs":"46f23bb69b83c7ed3990cd941d002c8bdd7ede734f7de1170253226977ff43cb","src/fast/tests/splice.rs":"3e465816742bb66cb403d29847457d72eee8b7635fb17b94c5038d76abe7ce12","src/fast/tests/splice_late_layout.rs":"d0ca349a78cc8b097d62569637c7b2b3ffbb222d430808687d6562b5b62fc9d4","src/fast/tests/support.rs":"3f03be647282801d4f9221eea37b70c68b597386c6942935d05efb51a0413fc4","src/fast/tests/tab_stops.rs":"47016a4eac6817bb2f696c8f0525b8989ef0fe70c1057c150959e04ea4a48c5c","src/fast/tests/text.rs":"6f8b25f9870fa336bdd153673258e12324a827fc273ff743f781a89474d3e25d","src/fast/tests/text_shaping.rs":"4ec2e056ad1f8b7883c862ea92dde98fec5cabc561714f59c92e9bf9ea94233a","src/fast/tests/tracked_entities.rs":"0699a7fb946827fae4a4488664bd7b82f3322062f177cb93a3ab96aa2c4080fe","src/fast/tests/wheel_notifies.rs":"a41e607fe922ddd80e5a726a4784e307118fa56f5f831ed155cee70276a79ec7","src/fast/text.rs":"3505d68e4a644b286521770bd26009667d21a4fa2e33c9bf06e87215dd61f3ea","src/fast/text_style.rs":"375be6d8c8c8d0b54ec4552bcecd51e9517ad32f6fa3a94ba9abe076cc9cc639","src/fast/tracked_entities.rs":"16171f48408a7cc224333e641a1b96a3502f9ae53c74811555f417e63f1fe469","src/fast/windows_manifest.rs":"e3dc55ca61b752ae8435dc67b3efebcf7c0a10312b61c675e8b18ab94724cf0d","src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/gestures.rs":"9b0ee581f2e709719219ce94224e977b5d880dec6cd94cc9adc0143a1ded0eef","src/global.rs":"c52ddc647f712282a3a1f3629f864d0868966169fee7aff5f1f8d27e67f3f077","src/gpui.rs":"3a6061a937bd711ff4df11e196b4fe949078e2822a0e218244f56be2b0b72d04","src/hot_reload.rs":"9f756bb1bc5c6e5dc9fd5000ea5812cc5440006166d54c8982c3bdea70062de9","src/input.rs":"26389e49d981b6febce864e2732fbc60532d7e589105eac3fc68a4ce41d4be60","src/inspector.rs":"39a2790b992b2c354eccb4d60a7070e41628a86c5463d339f9c7b8fa250c1ede","src/interactive.rs":"1f6eda4a1113e968c42cd19e6927f490c34b27c4e74e17a3fdb383e9dbb2bb34","src/key_dispatch.rs":"778b082cdf7afd47149c9a5001cca2a4df21d9b07065654cdef15cf533f6dcec","src/keymap.rs":"a3dde9fafbbafe6b7488408401a4108f7dde5403b08d613eb05b438335efec00","src/keymap/binding.rs":"537b9ef263b344e1a421d4fa5a8a1fdfdf49e31b0c7ab96d0bf0abaf669e6306","src/keymap/context.rs":"6a5ff896e384a712ab0b62916e18d7ac41f34e0a2a204aaa532f5e8a1d339d8e","src/path_builder.rs":"ccf024a2668e8bdb4c7f60e1d47e0c19dcd0d7327bfcdaa9e8f499a13e676181","src/platform.rs":"635b9464257f5e073db31e00d4e039fa1dcfe0daec5e85c533e3b82574ba35cd","src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/platform/test/window.rs":"3b94166d519b600b47004b27f59c67c9e212d31ce7384986a06c56e03bcda068","src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/platform_scheduler.rs":"db193099a1b790d8658e1f056b393bb03df5b97f2c89f60c0ebca7186bdc0a51","src/prelude.rs":"cbbef2e02b205044bb46dbe0e5353af35dfa466bcecb45078947994958ef133d","src/profiler.rs":"46450da2077a4dce7a624c3a6047a1151b35dc04cb8ba896f0623e9501d30c97","src/profiler/actions.rs":"1907458a07d8370f19652fb60bb0bf1ef8ee8baf3e5fe4d04fc54f380e586d8f","src/profiler/hang.rs":"1d32f5e43c0b61ddbd8083662ad3a129f67f66c9c607dd555c98c9cefa041c7e","src/profiler/hang/monitor.rs":"4000e36cea97480ee811dcf4c1839b0d8ca78fc61d885a38dd02f8c84030fa53","src/profiler/journal.rs":"66b07a3d29c2585d56886c5a6984022fed70cbc6e11f1ceb4ac331315042132a","src/queue.rs":"222046376a0d51aea828546db4974b1ee58083e2230c8e6df2861ade5c99edeb","src/randomized_element_tree.rs":"06d52c24bdc467376ed23261975c2c382468f94f1ae5c3956337535e7d855e46","src/scene.rs":"bb1c946f31adb4955a4fca6fda680f72a1e795283d3678bdad2132fcc8b0abb0","src/seeds.rs":"5ee929b48bf3f5b0fa6ba0dd99cb87371ba4dfcf0c09814494b3af3b4fd5971c","src/shared_uri.rs":"7a0a4feb3e290bb3f2c15fd4c8ee4c8ca3a9a5974e04ec084c4f8f0f3fc89248","src/spring.rs":"1cdc32dc3fd2d2b8cbdc7809e51c276ced938592dd08083fe7cc063a02086663","src/style.rs":"6a71ba312dc690b6e71793f5cf5590342612daffc9887f2511f006e2b86f3ba2","src/styled.rs":"94ecc23fb711e38ba674772cec54beee820d5cdafdc14de3bcfe101bf7ab984a","src/subscription.rs":"cc7849f6099ccad7c9e9ede007b6e5373f1fab41fb05affd2719654dab1d8915","src/svg_renderer.rs":"4f002bcfa1be479e77665c6144629ab95a932e55e52d29142e46f31949e958ca","src/tab_stop.rs":"0c14aec0196ad632601015e166dfcd3df72228292646120bbc3857c3631cd680","src/taffy.rs":"e6325ab2c475e1f8e6d422fe2e3701bb497e7772e76bcbb279efc56390a0ff50","src/test.rs":"205f9f481fe843470dca43972853f4d64b23ddd03ee9b26eebbf2a2508a9c65f","src/text_system.rs":"32cb536dfb33a2a74fd6f0b24482e6a5259ff762669dfd407c39282aa82f2de9","src/text_system/font_fallbacks.rs":"8451a6f069fe78c76da11377ee17b01aabd3c35aaa494fb329f2ae5a5bf9736f","src/text_system/font_features.rs":"85f901df313e3b8379e65b70a0e69e5dfc7d8280a761e568d1f4293edc4c4834","src/text_system/line.rs":"4dc34424d5c6a1887594dc9bb8ae9b73b6dba6a817988f932dcda7d9fc35d223","src/text_system/line_layout.rs":"5f9a0bba10656a569cde7cad64f12c2a10e5cb9f4645665dcf917572bef0cafe","src/text_system/line_wrapper.rs":"8912c5d16dc00bbcc1f19f56c2f2f4e3b826aa244b4f7c04c62a3934b22f7c4f","src/util.rs":"04397f667bf5d890cce690b96441cd5b8f5eb0a5dd2942ce27b0314be38fa636","src/view.rs":"8e000b2be6904a491c824dc50adf2cbf860f5d240831c847da60b4c9e30ca895","src/window.rs":"4bf5a278cf313cb2a08b7dc777ca27089a45486cb3d350c2c506e1295be6c5fc","src/window/a11y.rs":"3b90e820035fc7e013e752de27ef187974f22d3d845be41a8cae45b0bb1142e5","src/window/a11y/debug.rs":"cf965bda2134e51a6ddd11197e39695d8b100da984e7bf0577d62fb5dff19ab2","src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164"},"package":"f8c3a7e25e5a4789656da980b0316857acbdb72347b5d890d7d0c549bb9fee72"}
+\ No newline at end of file
++{"files":{"Cargo.lock":"5f252274c2d2d9a743d690df450335fdc72dd9e12aeb4dc2626c449b19081d8a","Cargo.toml":"26bca40a7e3bb2c68a06bc6cc00fecc88505af7a408ef322ede48f31a550b365","Cargo.toml.orig":"ccd9604b199cbfd47941e65ac14e00b8700338e40d6a6abf62909640a0562cb9","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"8f95eb732a7b705fe332543acb540229b751fed1a50825fdc59715694af4f71d","build.rs":"f8d5f6a3b835583e479ed84a12fd80572e2bac0283534f3cbc1c6fff19bc14d9","resources/windows/gpui.manifest.xml":"00bce21693c57d15d1a15f1d8814206d9dd80389bbf63ce5a8f3b364891232b6","resources/windows/gpui.rc":"eb3efc3b6af498552a0dd67f69d58e1a53e49155dfe90e4649478ec64dbd6af6","src/_accessibility.rs":"bcdeb209fa6309f5c507d9e8918235e75c18751c1985d0ebed632de643d7ea2e","src/_ownership_and_data_flow.rs":"4edbde237dc322ceac8969028811fd30d87a8bd108475a642c4fb961b2770258","src/action.rs":"d2f7236ab0d2085021391b3826f401865218a0e7790f759a7099d22f2ce7a4fa","src/app.rs":"1aff412dd154694b967d51745ee8fe2b2fbe1811b4e3fd55064a854b6d9c4ce3","src/app/async_context.rs":"ecf9c43fe3e0fc018694dbef1abc9b8a3d5de72d52529068e83da60e02dd0d74","src/app/bench_context.rs":"2fe59222d05a2dead8cf3e12ed00f61e90362f7a04cadc468e1ef9b08f7c8e47","src/app/context.rs":"66f967fb132e67ab415ee2d05f09a9a953533d185dd6e13cfef5ce1015d1d090","src/app/entity_map.rs":"eeb767b821328b054fd6ff50c260638f4dac8b73224a353bbccd13b1dfec3ab1","src/app/headless_app_context.rs":"11f273fc2aeda076cb40b49b5a658d7ea2be50f72d3fe56524b2e78f7a04bc15","src/app/test_app.rs":"b911a8e2568554588ddad12ee890a40eb992494826d12a28f2e55ea7e5f264cf","src/app/test_context.rs":"7d41bf71b3d3ea955ab1233722c61da1e1d7936eb1a2ede942b555abba1f5a1c","src/app/visual_test_context.rs":"726059d7f5f963210d97ab874f36a3fb273f0b8a05622389bbbc31a65cd64ea2","src/arena.rs":"262e6403f8fa505592dddb674028f43c0e41beb1f51aa97e37c917215052580b","src/asset_cache.rs":"cc1eb306523094d2d9a0e15538ce9a4fe29408288bd73e27781ea9a92c1b059e","src/assets.rs":"44e116678b8b351ecb7fb45a3163b58288d551fbc72049ddc7a8d255d589bcff","src/bench.rs":"5a4f4a9a2a6f2102fabd175c11eb2b9d6ebaa7062f92102c4f97016274a05b2d","src/bounds_tree.rs":"c3da5abcd110191eea8b7b73a88bb8d1fd89251549e889c9cd42d1a7857a1b4c","src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/colors.rs":"94b3e7a49d181ad1a2d4cd750ec06de6c773da0cd7ca7ad5e5681798846bafaf","src/debug_overlay.rs":"c5bdef757b2ce28d4b1e584ba2dbaf988df106057bedab23c185b61451425cf4","src/element.rs":"8b4ba648ff12ee8f91a07d353529d9ae29d2360481dacbea23f8fb3ce23f353a","src/elements/anchored.rs":"5b3b476f2e388f73cb1c24d1ce84032d26f715309d3a17ca4180f0fb1f9a294a","src/elements/animation.rs":"7b0dde3c811bf1062e532395f5c8f5b76acb10bfe95cf875ba0e5d6c5dc41c9f","src/elements/canvas.rs":"3e09646e725d31c10a88be290c146d6a6e829e0be173e6bc82c138461668e646","src/elements/container_query.rs":"7e72aab18967e7e16ebbe38c535caf2ac6f881a62cf9f6045922fbeb8a06df07","src/elements/deferred.rs":"86681b4f9dc1c717fcad67ff75e9d2f983c74560fd32a368502bd85346b7b08b","src/elements/div.rs":"a3bed6103f08d75c42322eee530696e930c04f5a554a8c417d9ec6a8ca2633a0","src/elements/image_cache.rs":"7d3586c6e4d5b52a03e1a205daf740e802888f489f805656b0c2d0063086d801","src/elements/img.rs":"1e53a2531f87ff6763ab8c4ce4324a4291e85cb2389b23d573c768f171b87a6c","src/elements/list.rs":"9b156ac1988ffef9d0ef8351318f1fd6457af43dc66a771f6edbdecf24136e72","src/elements/mod.rs":"28dffa24bfff0fd1feaf79645e13a62216efcb62ac6ae2c457ad6ae4a781db9a","src/elements/surface.rs":"f2ec6f75528c2e9116255303fc7bb7c79cefc3fcae52f5bb64bc13e171cbb2fb","src/elements/svg.rs":"ab5412945c36fd0087e95a1544d610cf9308e906b3059835b4c49f98f4b9279e","src/elements/text.rs":"10eafa86282d74c0060b8cb936a0421c6cb48ee016f65c406b88868f28e3d75d","src/elements/uniform_list.rs":"6eb3b0cbcda0f013bc94b84faef227133eb3b28b46e76082672abbd74cc9d43d","src/executor.rs":"b13aff39d4731ef657f9f91b4870f2bcf0bccc8433499ae6370ef1875ff00e12","src/fast/a11y.rs":"9b412faf0ad10e257c27e3da672ada1e92391249c7f2e79b6159f6843758c489","src/fast/bounds_tree.rs":"f39b07358e8921b734da1824f8a81ab76b63f1e57713e4bbe2b5eb5ae6f3c73d","src/fast/change_present.rs":"5877c66fa9930dbdf91eca52a60ef610c805161632943421e55139c4933d41f2","src/fast/composition.rs":"e88967e0d2c0d16d828a14bbfa80174a48fbe0ecba309e9ebf3c82373f73276d","src/fast/damage/declared.rs":"4be5bbdbd4d30475b844080ec14602d262b31c5370d8968ec5fdb1c95c3c9627","src/fast/damage/mod.rs":"b74e7f1d194df7aab9b451e5a0f015c4ee007219b10c96ad4a4dd95b0b13ac6a","src/fast/damage/replay.rs":"b429d1d18c38cb1c9a9a0e8496256ef7f7cf5847b1b386c8a7febea61b272341","src/fast/damage/scroll.rs":"fd166c61a3aa51dd827be3638ab29abdc35a4d1e0a5860256e1b3b16d420683a","src/fast/dependencies.rs":"3cfba2c1e39d0c2cf422d32b8bf39e3993e8975b727c215146745c7536006b3f","src/fast/dispatch.rs":"aa1c5854d228502a509605594a9782044f2cb94d43db7a95c01858e405f67c68","src/fast/dynamic_textures.rs":"90d38e0d91f06f702bd29f4dce9b2977ef6a577b9634e0ee1951a67eba914aa8","src/fast/edit_present.rs":"06fc000ea08f509e16e3c6a42ea1fb1f32922f9ced75276c0d4d79963bfc70d2","src/fast/em_metrics.rs":"e3ceeba56f365edd5cb99da0a6bedf0e6e57a09ffa5db1da89982ae2cabe0a74","src/fast/frame_pacing.rs":"f96aed6842ea18845fd9bbb88895f017eb65d8ff52102ce40ee33d623b6d1384","src/fast/frame_recorder.rs":"d601fba89f5ebd7fba7b335ecddda1344d21cfba19981bb1ab92be7c67856cbe","src/fast/g5_profile.rs":"6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5","src/fast/global_id.rs":"71212dd80362e75dc38908e6e9f723c1190be02afc7bcd97ffec07f8a87a6e4d","src/fast/glyphs.rs":"4684b1689afe5def67af528719cbc168e70831b2555293cd06108ceedfe162f2","src/fast/immediate_present.rs":"9e8c041303cb04ceff580a551250634d06d58411780a300c3378df7006945f39","src/fast/input_latency.rs":"0e2fa8a0f441276398c09bae5c3dd9ca32458fe37a88f566df20f1769ecaf028","src/fast/interactive_text.rs":"4b365ac4a57ae910ae444b726dd9485e518d688a67aebd89bc250d4e80ec0747","src/fast/interactivity.rs":"1e8daad36877117ed1385cedf199e21e6a0e6256f1bba5445a51fab31a1ba906","src/fast/latency_breakdown.rs":"51141e4611389f336409f8a9961e16162a2a070829d78a32382aa959c4b688fc","src/fast/layers/background.rs":"3e8ebd61a96099e4a04c80854ec46ded7db3b82c3769a2d5f2e0ec456afe8a39","src/fast/layers/hover_freeze.rs":"f42f641fc9cf7616e07f836fe1872d2a4341095a58797bf7c3ceb97f9492a031","src/fast/layers/input.rs":"a3b8bb6f880e2193592c7aeff62a3bbdf3f7a536f5d27414c6e2967956a34cf1","src/fast/layers/invalidate.rs":"1f8ca6bf3ade856ec2cfd6d937ac02e67005c220161bd15280ed2593c2b084d3","src/fast/layers/lists.rs":"f8a6c22cb3e12490a5579f828483199003112437bb8d2cf32b136dcd867a5aba","src/fast/layers/mod.rs":"0e3437497f6eb5ba8d4df09464302a3ed616a9bfc037cda88c4d1d5ee968381c","src/fast/layers/overlay.rs":"b56764a7c1be0758de2e4a08ec56f4fe9beb6a948aef531da98d8afade035acc","src/fast/layers/paint.rs":"33b8a1050f93327a9f6171f66f826d53de456bc0b83471ab8ee63a8910dc6916","src/fast/layers/policy.rs":"42e6d9ee48316ca0bd99854bcbffb0f51bdd79805b0096366e530c5a03020fe5","src/fast/layers/record.rs":"79ac7c837daf73544ce8ac7ea0b3f266ea3cfe9e3eac0ae2894f5eee93ad4be9","src/fast/layers/reuse.rs":"73145d100f11d2a2f9d66fd35dca90803babffcb0e2c10b65cd77868e0f556bf","src/fast/layers/scene.rs":"72ffe6268d28606a26151dda28bb260d8d4ce0c27bcf7686619f04ea5bc32acf","src/fast/layers/scroll_to_bottom.rs":"3f125ddecd3c11f30387621bd4f4a4613faaad3ca8532e1544eda9b35a3ae236","src/fast/layers/tiles.rs":"362c7e230bd9cbdf1207bd913148946f074854ba88111e70eec4a357d9172a76","src/fast/layers/verify.rs":"c8e80b565be408a940cc2969d65c1293d73ab30208cd432a45b1bedc3dc58128","src/fast/layers/wheel.rs":"5ecdaeb965b295632b25311f1f9e751d72237536ec6367198f8a290201eac20a","src/fast/layers/work.rs":"d5f999999adede8a0d37a2487f428780670303873bbe7aa1516a942a0e81a7ac","src/fast/layout.rs":"65bcbd49c784363b25c67b9e536c48ac9f741e170f0160a1e822ebf1b543d3c5","src/fast/layout_bounds.rs":"b9d5bc8950bd339eb96423864cf680255b2ceb7db47523ab5127b2d5a62674b4","src/fast/layout_key.rs":"7cf3e633429536a2c322a28d42c3bd68be8c4eef10ce25afba6faef9499d7c5d","src/fast/line_break.rs":"94e8252f8086d6ce3f02f733cc6b06a07eeb55491c87c5b119ae32c5811556fa","src/fast/misc/mod.rs":"07f7e3431c8e6474ba5fcf898187266c62cf0c3a28af6e757fd0c26ecc725073","src/fast/misc/system_power.rs":"cf7ec626c65579abf4c43b237de6904fefe31874c2eda029c23d0f444c8eb8cf","src/fast/misc/touch_fling.rs":"0bc60cd91cd4d18969dcd85498f8f428e5f1beb26e1560588e03813f28dd869a","src/fast/mod.rs":"7a208082b494ee90755fa6753edd630556443381316805801e73f6556378e4a6","src/fast/native_budget.rs":"767425abab99f71cc5c2846c96c3b2cf381cda3788be2341974dbd347054d2e7","src/fast/native_scheduler.rs":"0be9e3890d459a06a43a147d944f00e8947545636c0d598220080bd2bf848b67","src/fast/number_shaping.rs":"9b61e343e7a706d3aafbbf4e96f5d019e13f805e6f75f951a64aede73cc6d8c3","src/fast/owner_present.rs":"9fab423ea5d393ac356d6081d63d7ed88ae609165a79f3fa444bffb5fc48c932","src/fast/p2_work.rs":"7c7f9d08ba15516207306c92f4a843ceedcad2c2eca60026f77de4ee1a0fe794","src/fast/path_cache.rs":"b7e988864c8e687685b93d0bf73acc12d41900498913ad528313ef09ce103c1e","src/fast/present_hint.rs":"7d9c9c2842315f4520049eeba5a2a0d8e3eaa95628a1b1a827a564f41a9a126b","src/fast/present_order.rs":"167ba067eb74acda40da2114f7275aed66059cf63080692f3cdd2094ed77acb9","src/fast/retained.rs":"b8ccfee21ed8d6091a318e26051e00d67e7da37b31caa82b624b597fea919096","src/fast/rounded_clip.rs":"d80d082a83591b472225fcc821c2ed8ffa27ec29efc82b12c3d3cf77006a8b19","src/fast/rounded_clip_fixtures.rs":"40f7c2d9d3c90017308c4f264e734ef0a6fea019324eae9ba1c13bbc5421b364","src/fast/rounded_clip_scene.rs":"a779c2eefdef99109bc31ff5e222b7f63f9dadd7f5579f1aba0562ca05e89c7c","src/fast/scene.rs":"fb400484196556865f314ed19201fd3dc8d9fd17086082e6c7c5b21684caf83e","src/fast/splice.rs":"ce9570877ebd32bbd6d765f0581aafff1b2be87e62dd0cc6b030ba2ea8727053","src/fast/stats.rs":"2213fa204e4810257038b6eb87e036da46fd3490179f2f1b393b79b674d6421e","src/fast/tab_stop.rs":"4720ea84fe4baa6d16a983beac408e99eddbd5112a70ebc7aaf1618e8fa7ad2b","src/fast/tests/a11y.rs":"038c86e7f6f3ef717be82c759c42f80bc04675bdbbf8998730054973b46b485d","src/fast/tests/cached_layout.rs":"aef7c09673aaf5cb03a37ed777efd4b4254df5d44aec02d246b115b21eba2be5","src/fast/tests/dependencies.rs":"131164fada000e865db0a14855e4eab5446f89b45e70a1904414408cd0cdb6b0","src/fast/tests/dispatch.rs":"3b06a195930b698efb0a099016a1f41302c6f93e3bb34c03cbb7559835b215ac","src/fast/tests/dynamic_textures.rs":"77587008d6f6f4d24290eddf1d2f8f4faeb38c64dcb423d907fc95f5d203c31a","src/fast/tests/em_metrics.rs":"ee715b45a547ecd49b3c8573d1bf90c192e40f3880495d712afee408a5d667d1","src/fast/tests/global_id.rs":"d734a0982c17f27d72c64704cb780fcb3961fcccde515357c1435bd3b89aa33e","src/fast/tests/interactive_text.rs":"78a0b5f7b21a77ebb19c40eb38a145027ae365dab7f242226ec0602ca283dcb5","src/fast/tests/layers.rs":"5f2fa1ab72f6ead52df54eb35a8d4d1abbb4dd35d20e9dc53ab52e41911b4b03","src/fast/tests/layers_lists.rs":"bf5a4d1031166e2d97aa549083f38d08fbe8223efe4867683e1c2879f01a7baa","src/fast/tests/layers_oracle.rs":"ff28ee326fccca43f6d3a04bf7f3d76693ee0d09e6096c3101fabdc1177f35e6","src/fast/tests/layout.rs":"59c264ee686a82e423f9bfdf13f0237212257f5763b84940cb666be0a5b32406","src/fast/tests/misc/mod.rs":"fab764d2251093b6d0c37340341e49bd6683cff2813cb0bf7f778069687291a0","src/fast/tests/misc/system_power.rs":"9fab23d3a8f9cb88212dcbb0fd60773693e29bd8229a25ac6e06697b8d6f3643","src/fast/tests/misc/touch_fling.rs":"53ba3448532f902887915df918b4bb075f6f3bbd83339d1701ac0f88ca0bac08","src/fast/tests/mod.rs":"4c85497560345357513aa676977dd3eb2456a77353b93aaaafbf6eb1512d3865","src/fast/tests/number_shaping.rs":"36a705b368b098ab90abe852daf9b105bf40a297a1d3a10b38c53f082d7055ff","src/fast/tests/oracle.rs":"4e2c4f8ec0241e53964176b2ea394a5d5c178fe2e95e5068d26f48667bc12804","src/fast/tests/path_cache.rs":"25339c06e4f2749ad9e44b1655bd6e5eaabf77fe1651d366576a8a24d8268cb9","src/fast/tests/retained.rs":"50cf55cbb668eb38fd37e7304835716a1ebc51440399565c77d703830845e82c","src/fast/tests/retained_bench.rs":"0b3ff42cdea7523fe547f46e67264b14b411580f18cd88dbb4bb6ec60c315943","src/fast/tests/scene_order.rs":"fa64729ea8e31b8cbbb3ee380f39aede0d7258872d0de81c6941e716899a39ac","src/fast/tests/scroll_to_bottom.rs":"46f23bb69b83c7ed3990cd941d002c8bdd7ede734f7de1170253226977ff43cb","src/fast/tests/splice.rs":"3e465816742bb66cb403d29847457d72eee8b7635fb17b94c5038d76abe7ce12","src/fast/tests/splice_late_layout.rs":"d0ca349a78cc8b097d62569637c7b2b3ffbb222d430808687d6562b5b62fc9d4","src/fast/tests/support.rs":"3f03be647282801d4f9221eea37b70c68b597386c6942935d05efb51a0413fc4","src/fast/tests/tab_stops.rs":"47016a4eac6817bb2f696c8f0525b8989ef0fe70c1057c150959e04ea4a48c5c","src/fast/tests/text.rs":"6f8b25f9870fa336bdd153673258e12324a827fc273ff743f781a89474d3e25d","src/fast/tests/text_shaping.rs":"4ec2e056ad1f8b7883c862ea92dde98fec5cabc561714f59c92e9bf9ea94233a","src/fast/tests/tracked_entities.rs":"0699a7fb946827fae4a4488664bd7b82f3322062f177cb93a3ab96aa2c4080fe","src/fast/tests/wheel_notifies.rs":"a41e607fe922ddd80e5a726a4784e307118fa56f5f831ed155cee70276a79ec7","src/fast/text.rs":"3505d68e4a644b286521770bd26009667d21a4fa2e33c9bf06e87215dd61f3ea","src/fast/text_style.rs":"375be6d8c8c8d0b54ec4552bcecd51e9517ad32f6fa3a94ba9abe076cc9cc639","src/fast/tracked_entities.rs":"16171f48408a7cc224333e641a1b96a3502f9ae53c74811555f417e63f1fe469","src/fast/windows_manifest.rs":"e3dc55ca61b752ae8435dc67b3efebcf7c0a10312b61c675e8b18ab94724cf0d","src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/gestures.rs":"9b0ee581f2e709719219ce94224e977b5d880dec6cd94cc9adc0143a1ded0eef","src/global.rs":"c52ddc647f712282a3a1f3629f864d0868966169fee7aff5f1f8d27e67f3f077","src/gpui.rs":"6d4b7f43e4f31a70192af8f8f843ad6195b8ef3a0496b1b33d66c28b44165ae2","src/hot_reload.rs":"9f756bb1bc5c6e5dc9fd5000ea5812cc5440006166d54c8982c3bdea70062de9","src/input.rs":"26389e49d981b6febce864e2732fbc60532d7e589105eac3fc68a4ce41d4be60","src/inspector.rs":"39a2790b992b2c354eccb4d60a7070e41628a86c5463d339f9c7b8fa250c1ede","src/interactive.rs":"1f6eda4a1113e968c42cd19e6927f490c34b27c4e74e17a3fdb383e9dbb2bb34","src/key_dispatch.rs":"778b082cdf7afd47149c9a5001cca2a4df21d9b07065654cdef15cf533f6dcec","src/keymap.rs":"a3dde9fafbbafe6b7488408401a4108f7dde5403b08d613eb05b438335efec00","src/keymap/binding.rs":"537b9ef263b344e1a421d4fa5a8a1fdfdf49e31b0c7ab96d0bf0abaf669e6306","src/keymap/context.rs":"6a5ff896e384a712ab0b62916e18d7ac41f34e0a2a204aaa532f5e8a1d339d8e","src/path_builder.rs":"ccf024a2668e8bdb4c7f60e1d47e0c19dcd0d7327bfcdaa9e8f499a13e676181","src/platform.rs":"635b9464257f5e073db31e00d4e039fa1dcfe0daec5e85c533e3b82574ba35cd","src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/platform/test/window.rs":"3b94166d519b600b47004b27f59c67c9e212d31ce7384986a06c56e03bcda068","src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/platform_scheduler.rs":"db193099a1b790d8658e1f056b393bb03df5b97f2c89f60c0ebca7186bdc0a51","src/prelude.rs":"cbbef2e02b205044bb46dbe0e5353af35dfa466bcecb45078947994958ef133d","src/profiler.rs":"46450da2077a4dce7a624c3a6047a1151b35dc04cb8ba896f0623e9501d30c97","src/profiler/actions.rs":"1907458a07d8370f19652fb60bb0bf1ef8ee8baf3e5fe4d04fc54f380e586d8f","src/profiler/hang.rs":"1d32f5e43c0b61ddbd8083662ad3a129f67f66c9c607dd555c98c9cefa041c7e","src/profiler/hang/monitor.rs":"4000e36cea97480ee811dcf4c1839b0d8ca78fc61d885a38dd02f8c84030fa53","src/profiler/journal.rs":"66b07a3d29c2585d56886c5a6984022fed70cbc6e11f1ceb4ac331315042132a","src/queue.rs":"222046376a0d51aea828546db4974b1ee58083e2230c8e6df2861ade5c99edeb","src/randomized_element_tree.rs":"06d52c24bdc467376ed23261975c2c382468f94f1ae5c3956337535e7d855e46","src/scene.rs":"bb1c946f31adb4955a4fca6fda680f72a1e795283d3678bdad2132fcc8b0abb0","src/seeds.rs":"5ee929b48bf3f5b0fa6ba0dd99cb87371ba4dfcf0c09814494b3af3b4fd5971c","src/shared_uri.rs":"7a0a4feb3e290bb3f2c15fd4c8ee4c8ca3a9a5974e04ec084c4f8f0f3fc89248","src/spring.rs":"1cdc32dc3fd2d2b8cbdc7809e51c276ced938592dd08083fe7cc063a02086663","src/style.rs":"6a71ba312dc690b6e71793f5cf5590342612daffc9887f2511f006e2b86f3ba2","src/styled.rs":"94ecc23fb711e38ba674772cec54beee820d5cdafdc14de3bcfe101bf7ab984a","src/subscription.rs":"cc7849f6099ccad7c9e9ede007b6e5373f1fab41fb05affd2719654dab1d8915","src/svg_renderer.rs":"4f002bcfa1be479e77665c6144629ab95a932e55e52d29142e46f31949e958ca","src/tab_stop.rs":"0c14aec0196ad632601015e166dfcd3df72228292646120bbc3857c3631cd680","src/taffy.rs":"e6325ab2c475e1f8e6d422fe2e3701bb497e7772e76bcbb279efc56390a0ff50","src/test.rs":"205f9f481fe843470dca43972853f4d64b23ddd03ee9b26eebbf2a2508a9c65f","src/text_system.rs":"32cb536dfb33a2a74fd6f0b24482e6a5259ff762669dfd407c39282aa82f2de9","src/text_system/font_fallbacks.rs":"8451a6f069fe78c76da11377ee17b01aabd3c35aaa494fb329f2ae5a5bf9736f","src/text_system/font_features.rs":"85f901df313e3b8379e65b70a0e69e5dfc7d8280a761e568d1f4293edc4c4834","src/text_system/line.rs":"4dc34424d5c6a1887594dc9bb8ae9b73b6dba6a817988f932dcda7d9fc35d223","src/text_system/line_layout.rs":"5f9a0bba10656a569cde7cad64f12c2a10e5cb9f4645665dcf917572bef0cafe","src/text_system/line_wrapper.rs":"8912c5d16dc00bbcc1f19f56c2f2f4e3b826aa244b4f7c04c62a3934b22f7c4f","src/util.rs":"04397f667bf5d890cce690b96441cd5b8f5eb0a5dd2942ce27b0314be38fa636","src/view.rs":"8e000b2be6904a491c824dc50adf2cbf860f5d240831c847da60b4c9e30ca895","src/window.rs":"4bf5a278cf313cb2a08b7dc777ca27089a45486cb3d350c2c506e1295be6c5fc","src/window/a11y.rs":"3b90e820035fc7e013e752de27ef187974f22d3d845be41a8cae45b0bb1142e5","src/window/a11y/debug.rs":"cf965bda2134e51a6ddd11197e39695d8b100da984e7bf0577d62fb5dff19ab2","src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164"},"package":"f8c3a7e25e5a4789656da980b0316857acbdb72347b5d890d7d0c549bb9fee72"}
+\ No newline at end of file
+--- a/crates/rustui-gpui-fast/src/fast/change_present.rs
++++ b/crates/rustui-gpui-fast/src/fast/change_present.rs
+@@ -9,9 +9,9 @@
+     #[cfg(rustui_p2_motion_diagnostics)]
+     {
+         static DISABLED: OnceLock<bool> = OnceLock::new();
+-        if *DISABLED.get_or_init(|| {
+-            std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1")
+-        }) {
++        if *DISABLED
++            .get_or_init(|| std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1"))
++        {
+             return false;
+         }
+     }
+@@ -33,19 +33,42 @@
+ }
+ #[derive(Default)]
+ struct Surface {
++    phase: Option<Instant>,
+     last: Option<Instant>,
+     built: Option<Instant>,
+     build_lease: bool,
+     version: Option<u64>,
++    newest_waiting: Option<u64>,
+     pending: Option<Instant>,
+ }
+ impl Surface {
++    // The observed timestamp and the admission timestamp share a monotonic clock.
++    // Euclidean division also handles a Metal callback predicting a future edge.
++    fn next_edge(&self, last: Instant, period: Duration) -> Option<Instant> {
++        let Some(anchor) = self.phase else {
++            return last.checked_add(period);
++        };
++        if period.is_zero() {
++            return None;
++        }
++        let delta = if last >= anchor {
++            last.duration_since(anchor).as_nanos() as i128
++        } else {
++            -(anchor.duration_since(last).as_nanos() as i128)
++        };
++        let nanos = period.as_nanos() as i128;
++        let remaining = (nanos - delta.rem_euclid(nanos)).try_into().ok()?;
++        last.checked_add(Duration::from_nanos(remaining))
++    }
++
+     fn before_build(&mut self, now: Instant, period: Duration) -> bool {
+-        self.pending = self
+-            .built
+-            .or(self.last)
+-            .and_then(|last| last.checked_add(period))
+-            .filter(|due| *due > now);
++        self.pending = (if self.phase.is_some() {
++            self.built.max(self.last)
++        } else {
++            self.built.or(self.last)
++        })
++        .and_then(|last| self.next_edge(last, period))
++        .filter(|due| *due > now);
+         if self.pending.is_none() {
+             self.built = Some(now);
+             self.build_lease = true;
+@@ -55,7 +78,7 @@
+         }
+     }
+     fn consume_build(&mut self, now: Instant, period: Duration, version: u64) -> u8 {
+-        if std::mem::take(&mut self.build_lease) {
++        if std::mem::take(&mut self.build_lease) && self.phase.is_none() {
+             if self.version.is_some_and(|v| version <= v) {
+                 1
+             } else {
+@@ -66,13 +89,23 @@
+         }
+     }
+     fn admit(&mut self, now: Instant, period: Duration, version: u64) -> u8 {
++        if self.phase.is_some() {
++            if self.newest_waiting.is_some_and(|waiting| version < waiting) {
++                return 1;
++            }
++            if self.version.is_none_or(|submitted| version > submitted) {
++                self.newest_waiting = Some(version);
++            }
++        } else {
++            self.newest_waiting = None;
++        }
+         if self.version.is_some_and(|v| version <= v) {
+             self.pending = None;
+             return 1;
+         }
+         if let Some(due) = self
+             .last
+-            .and_then(|last| last.checked_add(period))
++            .and_then(|last| self.next_edge(last, period))
+             .filter(|due| *due > now)
+         {
+             self.pending = Some(due);
+@@ -82,6 +115,7 @@
+         0
+     }
+     fn submitted(&mut self, now: Instant, version: u64) {
++        self.newest_waiting = None;
+         self.last = Some(now);
+         self.version = Some(version);
+         self.pending = None;
+@@ -90,6 +124,7 @@
+ #[derive(Default)]
+ struct State {
+     surfaces: HashMap<(WindowId, u64), Surface>,
++    clocks: HashMap<WindowId, (u64, Option<Instant>)>,
+     periods: HashMap<WindowId, Duration>,
+     timers: HashSet<WindowId>,
+     causes: HashMap<WindowId, u8>,
+@@ -97,6 +132,90 @@
+ fn state() -> &'static Mutex<State> {
+     static S: OnceLock<Mutex<State>> = OnceLock::new();
+     S.get_or_init(Default::default)
++}
++/// Opt-in independently of the shipping latency profile.
++pub fn fast_refresh_slot_requested() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var("GPUI_FAST_REFRESH_SLOT_COALESCE").as_deref() == Ok("1"))
++}
++pub fn fast_refresh_slot_source(window: WindowId, metal: bool) {
++    if !fast_refresh_slot_requested() {
++        return;
++    }
++    if metal {
++        state().lock().unwrap().clocks.insert(window, (0, None));
++    } else {
++        eprintln!("GPUI_FAST_REFRESH_SLOT_COALESCE unsupported: no Metal display-link phase");
++    }
++}
++pub fn fast_refresh_slot_reset(window: WindowId) {
++    if !fast_refresh_slot_requested() {
++        return;
++    }
++    if let Some((generation, phase)) = state().lock().unwrap().clocks.get_mut(&window) {
++        *generation += 1;
++        *phase = None;
++    }
++}
++pub fn fast_refresh_slot_generation(window: WindowId) -> Option<u64> {
++    if !fast_refresh_slot_requested() {
++        return None;
++    }
++    state()
++        .lock()
++        .unwrap()
++        .clocks
++        .get(&window)
++        .map(|clock| clock.0)
++}
++pub fn fast_refresh_slot_observe(window: WindowId, generation: u64, timestamp: f64, host: f64) {
++    let received = Instant::now();
++    let delta = timestamp - host;
++    if !delta.is_finite() || delta.abs() > 0.5 || timestamp <= 0.0 {
++        return;
++    }
++    let span = Duration::from_secs_f64(delta.abs());
++    let anchor = if delta >= 0.0 {
++        received.checked_add(span)
++    } else {
++        received.checked_sub(span)
++    };
++    let Some(anchor) = anchor else {
++        return;
++    };
++    let mut state = state().lock().unwrap();
++    if let Some((current, phase)) = state.clocks.get_mut(&window)
++        && *current == generation
++        && phase.is_none_or(|last| anchor > last)
++    {
++        if phase.is_none() && crate::fast_latency_enabled() {
++            crate::fast_latency_config(window, "p23_refresh_phase", [0.; 4]);
++        }
++        *phase = Some(anchor);
++    }
++}
++
++impl State {
++    fn surface_cadence(
++        &mut self,
++        window: WindowId,
++        surface: u64,
++        now: Instant,
++    ) -> (&mut Surface, Duration) {
++        let period = self
++            .periods
++            .get(&window)
++            .copied()
++            .unwrap_or(Duration::from_secs_f64(1. / 60.));
++        let phase = self
++            .clocks
++            .get(&window)
++            .and_then(|clock| clock.1)
++            .filter(|at| now.saturating_duration_since(*at) < Duration::from_millis(500));
++        let s = self.surfaces.entry((window, surface)).or_default();
++        s.phase = phase;
++        (s, period)
++    }
+ }
+ /// Diagnostic bit mask: input=1, binding=2, visible colours=4; zero=other.
+ pub fn fast_note_frame_cause(w: WindowId, cause: u8) {
+@@ -127,15 +246,9 @@
+         return true;
+     }
+     let mut s = state().lock().unwrap();
+-    let period = s
+-        .periods
+-        .get(&w)
+-        .copied()
+-        .unwrap_or(Duration::from_secs_f64(1. / 60.));
+-    s.surfaces
+-        .entry((w, surface))
+-        .or_default()
+-        .before_build(Instant::now(), period)
++    let now = Instant::now();
++    let (surface, period) = s.surface_cadence(w, surface, now);
++    surface.before_build(now, period)
+ }
+ pub(crate) fn before_build(window: &Window, cx: &mut App) -> bool {
+     configure(window, cx);
+@@ -160,16 +273,9 @@
+     };
+     let version = crate::fast::present_order::scene_version(w);
+     let mut s = state().lock().unwrap();
+-    let period = s
+-        .periods
+-        .get(&w)
+-        .copied()
+-        .unwrap_or(Duration::from_secs_f64(1. / 60.));
+-    let reason =
+-        s.surfaces
+-            .entry((w, surface))
+-            .or_default()
+-            .consume_build(Instant::now(), period, version);
++    let now = Instant::now();
++    let (cadence, period) = s.surface_cadence(w, surface, now);
++    let reason = cadence.consume_build(now, period, version);
+     if reason != 0 {
+         crate::fast_latency_config(
+             w,
+@@ -234,8 +340,9 @@
+     true
+ }
+ pub(crate) fn close(w: WindowId) {
+-    if fast_coalesce_enabled() {
++    if fast_coalesce_enabled() || fast_refresh_slot_requested() {
+         let mut s = state().lock().unwrap();
++        s.clocks.remove(&w);
+         s.surfaces.retain(|(id, _), _| *id != w);
+         s.periods.remove(&w);
+         s.causes.remove(&w);
+@@ -245,6 +352,59 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn refresh_slots_consume_the_latest_input_once_across_boundaries() {
++        let t = Instant::now();
++        let p = Duration::from_millis(8);
++        let early = Duration::from_micros(100);
++        // CAMetalDisplayLink can announce an edge ahead of the first input.
++        let mut base = Surface {
++            phase: Some(t + 2 * p),
++            ..Default::default()
++        };
++        let mut overlay = Surface {
++            phase: Some(t + 2 * p),
++            ..Default::default()
++        };
++        assert!(base.before_build(t + p - early, p));
++        assert_eq!(base.consume_build(t + p - early, p, 1), 0);
++        base.submitted(t + p - early, 1);
++        assert!(base.before_build(t + p, p)); // one tick later, not one period later
++        assert_eq!(base.consume_build(t + p, p, 2), 0);
++        base.submitted(t + p, 2);
++        assert!(!base.before_build(t + p + early, p));
++        assert!(overlay.before_build(t + p + early, p));
++        assert_eq!(overlay.consume_build(t + p + early, p, 1), 0);
++        overlay.submitted(t + p + early, 1);
++        // Two newer versions arrive in the same slot. The timer reads live state.
++        assert_eq!(base.admit(t + 2 * p - early, p, 3), 2);
++        assert_eq!(base.admit(t + 2 * p - early, p, 4), 2);
++        assert_eq!(base.admit(t + 2 * p - early, p, 2), 1); // stale paint cannot cancel the timer
++        assert_eq!(base.admit(t + 2 * p, p, 3), 1); // version 4 superseded 3
++        assert_eq!(base.pending, Some(t + 2 * p));
++        assert!(base.before_build(t + 2 * p + early, p));
++        assert_eq!(base.consume_build(t + 2 * p + early, p, 4), 0);
++        base.submitted(t + 2 * p + early, 4);
++        assert_eq!(base.admit(t + 3 * p, p, 4), 1);
++        assert_eq!(base.admit(t + 4 * p, p, 3), 1);
++        assert_eq!(base.version, Some(4));
++        assert_eq!(overlay.version, Some(1));
++    }
++
++    #[test]
++    fn a_build_crossing_a_refresh_charges_the_submission_slot() {
++        let t = Instant::now();
++        let p = Duration::from_millis(8);
++        let mut s = Surface {
++            phase: Some(t),
++            ..Default::default()
++        };
++        assert!(s.before_build(t + p - Duration::from_micros(1), p));
++        assert_eq!(s.consume_build(t + p, p, 1), 0);
++        s.submitted(t + p, 1);
++        assert!(!s.before_build(t + p + Duration::from_micros(1), p));
++        assert!(s.before_build(t + 2 * p, p));
++    }
+     #[test]
+     fn prebuild_admission_preserves_independent_overlay_and_pending_dirty() {
+         let now = Instant::now();
+--- a/crates/rustui-gpui-fast/src/gpui.rs
++++ b/crates/rustui-gpui-fast/src/gpui.rs
+@@ -417,7 +417,8 @@
+ #[doc(hidden)]
+ pub use fast::change_present::{
+     fast_any_change_enabled, fast_coalesce_enabled, fast_note_frame_cause, fast_surface_admit,
+-    fast_surface_build_admit, fast_surface_submitted,
++    fast_surface_build_admit, fast_surface_submitted, fast_refresh_slot_generation, fast_refresh_slot_observe,
++    fast_refresh_slot_requested, fast_refresh_slot_reset, fast_refresh_slot_source,
+ };
+
+ #[path = "fast/g5_profile.rs"]
+--- a/crates/rustui-gpui-fast/.cargo-checksum.json
++++ b/crates/rustui-gpui-fast/.cargo-checksum.json
+@@ -1 +1 @@
+-{"files":{"Cargo.lock":"5f252274c2d2d9a743d690df450335fdc72dd9e12aeb4dc2626c449b19081d8a","Cargo.toml":"26bca40a7e3bb2c68a06bc6cc00fecc88505af7a408ef322ede48f31a550b365","Cargo.toml.orig":"ccd9604b199cbfd47941e65ac14e00b8700338e40d6a6abf62909640a0562cb9","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"8f95eb732a7b705fe332543acb540229b751fed1a50825fdc59715694af4f71d","build.rs":"f8d5f6a3b835583e479ed84a12fd80572e2bac0283534f3cbc1c6fff19bc14d9","resources/windows/gpui.manifest.xml":"00bce21693c57d15d1a15f1d8814206d9dd80389bbf63ce5a8f3b364891232b6","resources/windows/gpui.rc":"eb3efc3b6af498552a0dd67f69d58e1a53e49155dfe90e4649478ec64dbd6af6","src/_accessibility.rs":"bcdeb209fa6309f5c507d9e8918235e75c18751c1985d0ebed632de643d7ea2e","src/_ownership_and_data_flow.rs":"4edbde237dc322ceac8969028811fd30d87a8bd108475a642c4fb961b2770258","src/action.rs":"d2f7236ab0d2085021391b3826f401865218a0e7790f759a7099d22f2ce7a4fa","src/app.rs":"1aff412dd154694b967d51745ee8fe2b2fbe1811b4e3fd55064a854b6d9c4ce3","src/app/async_context.rs":"ecf9c43fe3e0fc018694dbef1abc9b8a3d5de72d52529068e83da60e02dd0d74","src/app/bench_context.rs":"2fe59222d05a2dead8cf3e12ed00f61e90362f7a04cadc468e1ef9b08f7c8e47","src/app/context.rs":"66f967fb132e67ab415ee2d05f09a9a953533d185dd6e13cfef5ce1015d1d090","src/app/entity_map.rs":"eeb767b821328b054fd6ff50c260638f4dac8b73224a353bbccd13b1dfec3ab1","src/app/headless_app_context.rs":"11f273fc2aeda076cb40b49b5a658d7ea2be50f72d3fe56524b2e78f7a04bc15","src/app/test_app.rs":"b911a8e2568554588ddad12ee890a40eb992494826d12a28f2e55ea7e5f264cf","src/app/test_context.rs":"7d41bf71b3d3ea955ab1233722c61da1e1d7936eb1a2ede942b555abba1f5a1c","src/app/visual_test_context.rs":"726059d7f5f963210d97ab874f36a3fb273f0b8a05622389bbbc31a65cd64ea2","src/arena.rs":"262e6403f8fa505592dddb674028f43c0e41beb1f51aa97e37c917215052580b","src/asset_cache.rs":"cc1eb306523094d2d9a0e15538ce9a4fe29408288bd73e27781ea9a92c1b059e","src/assets.rs":"44e116678b8b351ecb7fb45a3163b58288d551fbc72049ddc7a8d255d589bcff","src/bench.rs":"5a4f4a9a2a6f2102fabd175c11eb2b9d6ebaa7062f92102c4f97016274a05b2d","src/bounds_tree.rs":"c3da5abcd110191eea8b7b73a88bb8d1fd89251549e889c9cd42d1a7857a1b4c","src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/colors.rs":"94b3e7a49d181ad1a2d4cd750ec06de6c773da0cd7ca7ad5e5681798846bafaf","src/debug_overlay.rs":"c5bdef757b2ce28d4b1e584ba2dbaf988df106057bedab23c185b61451425cf4","src/element.rs":"8b4ba648ff12ee8f91a07d353529d9ae29d2360481dacbea23f8fb3ce23f353a","src/elements/anchored.rs":"5b3b476f2e388f73cb1c24d1ce84032d26f715309d3a17ca4180f0fb1f9a294a","src/elements/animation.rs":"7b0dde3c811bf1062e532395f5c8f5b76acb10bfe95cf875ba0e5d6c5dc41c9f","src/elements/canvas.rs":"3e09646e725d31c10a88be290c146d6a6e829e0be173e6bc82c138461668e646","src/elements/container_query.rs":"7e72aab18967e7e16ebbe38c535caf2ac6f881a62cf9f6045922fbeb8a06df07","src/elements/deferred.rs":"86681b4f9dc1c717fcad67ff75e9d2f983c74560fd32a368502bd85346b7b08b","src/elements/div.rs":"a3bed6103f08d75c42322eee530696e930c04f5a554a8c417d9ec6a8ca2633a0","src/elements/image_cache.rs":"7d3586c6e4d5b52a03e1a205daf740e802888f489f805656b0c2d0063086d801","src/elements/img.rs":"1e53a2531f87ff6763ab8c4ce4324a4291e85cb2389b23d573c768f171b87a6c","src/elements/list.rs":"9b156ac1988ffef9d0ef8351318f1fd6457af43dc66a771f6edbdecf24136e72","src/elements/mod.rs":"28dffa24bfff0fd1feaf79645e13a62216efcb62ac6ae2c457ad6ae4a781db9a","src/elements/surface.rs":"f2ec6f75528c2e9116255303fc7bb7c79cefc3fcae52f5bb64bc13e171cbb2fb","src/elements/svg.rs":"ab5412945c36fd0087e95a1544d610cf9308e906b3059835b4c49f98f4b9279e","src/elements/text.rs":"10eafa86282d74c0060b8cb936a0421c6cb48ee016f65c406b88868f28e3d75d","src/elements/uniform_list.rs":"6eb3b0cbcda0f013bc94b84faef227133eb3b28b46e76082672abbd74cc9d43d","src/executor.rs":"b13aff39d4731ef657f9f91b4870f2bcf0bccc8433499ae6370ef1875ff00e12","src/fast/a11y.rs":"9b412faf0ad10e257c27e3da672ada1e92391249c7f2e79b6159f6843758c489","src/fast/bounds_tree.rs":"f39b07358e8921b734da1824f8a81ab76b63f1e57713e4bbe2b5eb5ae6f3c73d","src/fast/change_present.rs":"004d0d559e149d18b3f81ef3125f3f10c11fe587b9975963093401c26b6091a2","src/fast/composition.rs":"e88967e0d2c0d16d828a14bbfa80174a48fbe0ecba309e9ebf3c82373f73276d","src/fast/damage/declared.rs":"4be5bbdbd4d30475b844080ec14602d262b31c5370d8968ec5fdb1c95c3c9627","src/fast/damage/mod.rs":"b74e7f1d194df7aab9b451e5a0f015c4ee007219b10c96ad4a4dd95b0b13ac6a","src/fast/damage/replay.rs":"b429d1d18c38cb1c9a9a0e8496256ef7f7cf5847b1b386c8a7febea61b272341","src/fast/damage/scroll.rs":"fd166c61a3aa51dd827be3638ab29abdc35a4d1e0a5860256e1b3b16d420683a","src/fast/dependencies.rs":"3cfba2c1e39d0c2cf422d32b8bf39e3993e8975b727c215146745c7536006b3f","src/fast/dispatch.rs":"aa1c5854d228502a509605594a9782044f2cb94d43db7a95c01858e405f67c68","src/fast/dynamic_textures.rs":"90d38e0d91f06f702bd29f4dce9b2977ef6a577b9634e0ee1951a67eba914aa8","src/fast/edit_present.rs":"06fc000ea08f509e16e3c6a42ea1fb1f32922f9ced75276c0d4d79963bfc70d2","src/fast/em_metrics.rs":"e3ceeba56f365edd5cb99da0a6bedf0e6e57a09ffa5db1da89982ae2cabe0a74","src/fast/frame_pacing.rs":"f96aed6842ea18845fd9bbb88895f017eb65d8ff52102ce40ee33d623b6d1384","src/fast/frame_recorder.rs":"d601fba89f5ebd7fba7b335ecddda1344d21cfba19981bb1ab92be7c67856cbe","src/fast/g5_profile.rs":"6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5","src/fast/global_id.rs":"71212dd80362e75dc38908e6e9f723c1190be02afc7bcd97ffec07f8a87a6e4d","src/fast/glyphs.rs":"4684b1689afe5def67af528719cbc168e70831b2555293cd06108ceedfe162f2","src/fast/immediate_present.rs":"9e8c041303cb04ceff580a551250634d06d58411780a300c3378df7006945f39","src/fast/input_latency.rs":"0e2fa8a0f441276398c09bae5c3dd9ca32458fe37a88f566df20f1769ecaf028","src/fast/interactive_text.rs":"4b365ac4a57ae910ae444b726dd9485e518d688a67aebd89bc250d4e80ec0747","src/fast/interactivity.rs":"1e8daad36877117ed1385cedf199e21e6a0e6256f1bba5445a51fab31a1ba906","src/fast/latency_breakdown.rs":"51141e4611389f336409f8a9961e16162a2a070829d78a32382aa959c4b688fc","src/fast/layers/background.rs":"3e8ebd61a96099e4a04c80854ec46ded7db3b82c3769a2d5f2e0ec456afe8a39","src/fast/layers/hover_freeze.rs":"f42f641fc9cf7616e07f836fe1872d2a4341095a58797bf7c3ceb97f9492a031","src/fast/layers/input.rs":"a3b8bb6f880e2193592c7aeff62a3bbdf3f7a536f5d27414c6e2967956a34cf1","src/fast/layers/invalidate.rs":"1f8ca6bf3ade856ec2cfd6d937ac02e67005c220161bd15280ed2593c2b084d3","src/fast/layers/lists.rs":"f8a6c22cb3e12490a5579f828483199003112437bb8d2cf32b136dcd867a5aba","src/fast/layers/mod.rs":"0e3437497f6eb5ba8d4df09464302a3ed616a9bfc037cda88c4d1d5ee968381c","src/fast/layers/overlay.rs":"b56764a7c1be0758de2e4a08ec56f4fe9beb6a948aef531da98d8afade035acc","src/fast/layers/paint.rs":"33b8a1050f93327a9f6171f66f826d53de456bc0b83471ab8ee63a8910dc6916","src/fast/layers/policy.rs":"42e6d9ee48316ca0bd99854bcbffb0f51bdd79805b0096366e530c5a03020fe5","src/fast/layers/record.rs":"79ac7c837daf73544ce8ac7ea0b3f266ea3cfe9e3eac0ae2894f5eee93ad4be9","src/fast/layers/reuse.rs":"73145d100f11d2a2f9d66fd35dca90803babffcb0e2c10b65cd77868e0f556bf","src/fast/layers/scene.rs":"72ffe6268d28606a26151dda28bb260d8d4ce0c27bcf7686619f04ea5bc32acf","src/fast/layers/scroll_to_bottom.rs":"3f125ddecd3c11f30387621bd4f4a4613faaad3ca8532e1544eda9b35a3ae236","src/fast/layers/tiles.rs":"362c7e230bd9cbdf1207bd913148946f074854ba88111e70eec4a357d9172a76","src/fast/layers/verify.rs":"c8e80b565be408a940cc2969d65c1293d73ab30208cd432a45b1bedc3dc58128","src/fast/layers/wheel.rs":"5ecdaeb965b295632b25311f1f9e751d72237536ec6367198f8a290201eac20a","src/fast/layers/work.rs":"d5f999999adede8a0d37a2487f428780670303873bbe7aa1516a942a0e81a7ac","src/fast/layout.rs":"65bcbd49c784363b25c67b9e536c48ac9f741e170f0160a1e822ebf1b543d3c5","src/fast/layout_bounds.rs":"b9d5bc8950bd339eb96423864cf680255b2ceb7db47523ab5127b2d5a62674b4","src/fast/layout_key.rs":"7cf3e633429536a2c322a28d42c3bd68be8c4eef10ce25afba6faef9499d7c5d","src/fast/line_break.rs":"94e8252f8086d6ce3f02f733cc6b06a07eeb55491c87c5b119ae32c5811556fa","src/fast/misc/mod.rs":"07f7e3431c8e6474ba5fcf898187266c62cf0c3a28af6e757fd0c26ecc725073","src/fast/misc/system_power.rs":"cf7ec626c65579abf4c43b237de6904fefe31874c2eda029c23d0f444c8eb8cf","src/fast/misc/touch_fling.rs":"0bc60cd91cd4d18969dcd85498f8f428e5f1beb26e1560588e03813f28dd869a","src/fast/mod.rs":"7a208082b494ee90755fa6753edd630556443381316805801e73f6556378e4a6","src/fast/native_budget.rs":"767425abab99f71cc5c2846c96c3b2cf381cda3788be2341974dbd347054d2e7","src/fast/native_scheduler.rs":"0be9e3890d459a06a43a147d944f00e8947545636c0d598220080bd2bf848b67","src/fast/number_shaping.rs":"9b61e343e7a706d3aafbbf4e96f5d019e13f805e6f75f951a64aede73cc6d8c3","src/fast/owner_present.rs":"9fab423ea5d393ac356d6081d63d7ed88ae609165a79f3fa444bffb5fc48c932","src/fast/p2_work.rs":"7c7f9d08ba15516207306c92f4a843ceedcad2c2eca60026f77de4ee1a0fe794","src/fast/path_cache.rs":"b7e988864c8e687685b93d0bf73acc12d41900498913ad528313ef09ce103c1e","src/fast/present_hint.rs":"7d9c9c2842315f4520049eeba5a2a0d8e3eaa95628a1b1a827a564f41a9a126b","src/fast/present_order.rs":"167ba067eb74acda40da2114f7275aed66059cf63080692f3cdd2094ed77acb9","src/fast/retained.rs":"b8ccfee21ed8d6091a318e26051e00d67e7da37b31caa82b624b597fea919096","src/fast/rounded_clip.rs":"d80d082a83591b472225fcc821c2ed8ffa27ec29efc82b12c3d3cf77006a8b19","src/fast/rounded_clip_fixtures.rs":"40f7c2d9d3c90017308c4f264e734ef0a6fea019324eae9ba1c13bbc5421b364","src/fast/rounded_clip_scene.rs":"a779c2eefdef99109bc31ff5e222b7f63f9dadd7f5579f1aba0562ca05e89c7c","src/fast/scene.rs":"fb400484196556865f314ed19201fd3dc8d9fd17086082e6c7c5b21684caf83e","src/fast/splice.rs":"ce9570877ebd32bbd6d765f0581aafff1b2be87e62dd0cc6b030ba2ea8727053","src/fast/stats.rs":"2213fa204e4810257038b6eb87e036da46fd3490179f2f1b393b79b674d6421e","src/fast/tab_stop.rs":"4720ea84fe4baa6d16a983beac408e99eddbd5112a70ebc7aaf1618e8fa7ad2b","src/fast/tests/a11y.rs":"038c86e7f6f3ef717be82c759c42f80bc04675bdbbf8998730054973b46b485d","src/fast/tests/cached_layout.rs":"aef7c09673aaf5cb03a37ed777efd4b4254df5d44aec02d246b115b21eba2be5","src/fast/tests/dependencies.rs":"131164fada000e865db0a14855e4eab5446f89b45e70a1904414408cd0cdb6b0","src/fast/tests/dispatch.rs":"3b06a195930b698efb0a099016a1f41302c6f93e3bb34c03cbb7559835b215ac","src/fast/tests/dynamic_textures.rs":"77587008d6f6f4d24290eddf1d2f8f4faeb38c64dcb423d907fc95f5d203c31a","src/fast/tests/em_metrics.rs":"ee715b45a547ecd49b3c8573d1bf90c192e40f3880495d712afee408a5d667d1","src/fast/tests/global_id.rs":"d734a0982c17f27d72c64704cb780fcb3961fcccde515357c1435bd3b89aa33e","src/fast/tests/interactive_text.rs":"78a0b5f7b21a77ebb19c40eb38a145027ae365dab7f242226ec0602ca283dcb5","src/fast/tests/layers.rs":"5f2fa1ab72f6ead52df54eb35a8d4d1abbb4dd35d20e9dc53ab52e41911b4b03","src/fast/tests/layers_lists.rs":"bf5a4d1031166e2d97aa549083f38d08fbe8223efe4867683e1c2879f01a7baa","src/fast/tests/layers_oracle.rs":"ff28ee326fccca43f6d3a04bf7f3d76693ee0d09e6096c3101fabdc1177f35e6","src/fast/tests/layout.rs":"59c264ee686a82e423f9bfdf13f0237212257f5763b84940cb666be0a5b32406","src/fast/tests/misc/mod.rs":"fab764d2251093b6d0c37340341e49bd6683cff2813cb0bf7f778069687291a0","src/fast/tests/misc/system_power.rs":"9fab23d3a8f9cb88212dcbb0fd60773693e29bd8229a25ac6e06697b8d6f3643","src/fast/tests/misc/touch_fling.rs":"53ba3448532f902887915df918b4bb075f6f3bbd83339d1701ac0f88ca0bac08","src/fast/tests/mod.rs":"4c85497560345357513aa676977dd3eb2456a77353b93aaaafbf6eb1512d3865","src/fast/tests/number_shaping.rs":"36a705b368b098ab90abe852daf9b105bf40a297a1d3a10b38c53f082d7055ff","src/fast/tests/oracle.rs":"4e2c4f8ec0241e53964176b2ea394a5d5c178fe2e95e5068d26f48667bc12804","src/fast/tests/path_cache.rs":"25339c06e4f2749ad9e44b1655bd6e5eaabf77fe1651d366576a8a24d8268cb9","src/fast/tests/retained.rs":"50cf55cbb668eb38fd37e7304835716a1ebc51440399565c77d703830845e82c","src/fast/tests/retained_bench.rs":"0b3ff42cdea7523fe547f46e67264b14b411580f18cd88dbb4bb6ec60c315943","src/fast/tests/scene_order.rs":"fa64729ea8e31b8cbbb3ee380f39aede0d7258872d0de81c6941e716899a39ac","src/fast/tests/scroll_to_bottom.rs":"46f23bb69b83c7ed3990cd941d002c8bdd7ede734f7de1170253226977ff43cb","src/fast/tests/splice.rs":"3e465816742bb66cb403d29847457d72eee8b7635fb17b94c5038d76abe7ce12","src/fast/tests/splice_late_layout.rs":"d0ca349a78cc8b097d62569637c7b2b3ffbb222d430808687d6562b5b62fc9d4","src/fast/tests/support.rs":"3f03be647282801d4f9221eea37b70c68b597386c6942935d05efb51a0413fc4","src/fast/tests/tab_stops.rs":"47016a4eac6817bb2f696c8f0525b8989ef0fe70c1057c150959e04ea4a48c5c","src/fast/tests/text.rs":"6f8b25f9870fa336bdd153673258e12324a827fc273ff743f781a89474d3e25d","src/fast/tests/text_shaping.rs":"4ec2e056ad1f8b7883c862ea92dde98fec5cabc561714f59c92e9bf9ea94233a","src/fast/tests/tracked_entities.rs":"0699a7fb946827fae4a4488664bd7b82f3322062f177cb93a3ab96aa2c4080fe","src/fast/tests/wheel_notifies.rs":"a41e607fe922ddd80e5a726a4784e307118fa56f5f831ed155cee70276a79ec7","src/fast/text.rs":"3505d68e4a644b286521770bd26009667d21a4fa2e33c9bf06e87215dd61f3ea","src/fast/text_style.rs":"375be6d8c8c8d0b54ec4552bcecd51e9517ad32f6fa3a94ba9abe076cc9cc639","src/fast/tracked_entities.rs":"16171f48408a7cc224333e641a1b96a3502f9ae53c74811555f417e63f1fe469","src/fast/windows_manifest.rs":"e3dc55ca61b752ae8435dc67b3efebcf7c0a10312b61c675e8b18ab94724cf0d","src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/gestures.rs":"9b0ee581f2e709719219ce94224e977b5d880dec6cd94cc9adc0143a1ded0eef","src/global.rs":"c52ddc647f712282a3a1f3629f864d0868966169fee7aff5f1f8d27e67f3f077","src/gpui.rs":"3a6061a937bd711ff4df11e196b4fe949078e2822a0e218244f56be2b0b72d04","src/hot_reload.rs":"9f756bb1bc5c6e5dc9fd5000ea5812cc5440006166d54c8982c3bdea70062de9","src/input.rs":"26389e49d981b6febce864e2732fbc60532d7e589105eac3fc68a4ce41d4be60","src/inspector.rs":"39a2790b992b2c354eccb4d60a7070e41628a86c5463d339f9c7b8fa250c1ede","src/interactive.rs":"1f6eda4a1113e968c42cd19e6927f490c34b27c4e74e17a3fdb383e9dbb2bb34","src/key_dispatch.rs":"778b082cdf7afd47149c9a5001cca2a4df21d9b07065654cdef15cf533f6dcec","src/keymap.rs":"a3dde9fafbbafe6b7488408401a4108f7dde5403b08d613eb05b438335efec00","src/keymap/binding.rs":"537b9ef263b344e1a421d4fa5a8a1fdfdf49e31b0c7ab96d0bf0abaf669e6306","src/keymap/context.rs":"6a5ff896e384a712ab0b62916e18d7ac41f34e0a2a204aaa532f5e8a1d339d8e","src/path_builder.rs":"ccf024a2668e8bdb4c7f60e1d47e0c19dcd0d7327bfcdaa9e8f499a13e676181","src/platform.rs":"635b9464257f5e073db31e00d4e039fa1dcfe0daec5e85c533e3b82574ba35cd","src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/platform/test/window.rs":"3b94166d519b600b47004b27f59c67c9e212d31ce7384986a06c56e03bcda068","src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/platform_scheduler.rs":"db193099a1b790d8658e1f056b393bb03df5b97f2c89f60c0ebca7186bdc0a51","src/prelude.rs":"cbbef2e02b205044bb46dbe0e5353af35dfa466bcecb45078947994958ef133d","src/profiler.rs":"46450da2077a4dce7a624c3a6047a1151b35dc04cb8ba896f0623e9501d30c97","src/profiler/actions.rs":"1907458a07d8370f19652fb60bb0bf1ef8ee8baf3e5fe4d04fc54f380e586d8f","src/profiler/hang.rs":"1d32f5e43c0b61ddbd8083662ad3a129f67f66c9c607dd555c98c9cefa041c7e","src/profiler/hang/monitor.rs":"4000e36cea97480ee811dcf4c1839b0d8ca78fc61d885a38dd02f8c84030fa53","src/profiler/journal.rs":"66b07a3d29c2585d56886c5a6984022fed70cbc6e11f1ceb4ac331315042132a","src/queue.rs":"222046376a0d51aea828546db4974b1ee58083e2230c8e6df2861ade5c99edeb","src/randomized_element_tree.rs":"06d52c24bdc467376ed23261975c2c382468f94f1ae5c3956337535e7d855e46","src/scene.rs":"bb1c946f31adb4955a4fca6fda680f72a1e795283d3678bdad2132fcc8b0abb0","src/seeds.rs":"5ee929b48bf3f5b0fa6ba0dd99cb87371ba4dfcf0c09814494b3af3b4fd5971c","src/shared_uri.rs":"7a0a4feb3e290bb3f2c15fd4c8ee4c8ca3a9a5974e04ec084c4f8f0f3fc89248","src/spring.rs":"1cdc32dc3fd2d2b8cbdc7809e51c276ced938592dd08083fe7cc063a02086663","src/style.rs":"6a71ba312dc690b6e71793f5cf5590342612daffc9887f2511f006e2b86f3ba2","src/styled.rs":"94ecc23fb711e38ba674772cec54beee820d5cdafdc14de3bcfe101bf7ab984a","src/subscription.rs":"cc7849f6099ccad7c9e9ede007b6e5373f1fab41fb05affd2719654dab1d8915","src/svg_renderer.rs":"4f002bcfa1be479e77665c6144629ab95a932e55e52d29142e46f31949e958ca","src/tab_stop.rs":"0c14aec0196ad632601015e166dfcd3df72228292646120bbc3857c3631cd680","src/taffy.rs":"e6325ab2c475e1f8e6d422fe2e3701bb497e7772e76bcbb279efc56390a0ff50","src/test.rs":"205f9f481fe843470dca43972853f4d64b23ddd03ee9b26eebbf2a2508a9c65f","src/text_system.rs":"32cb536dfb33a2a74fd6f0b24482e6a5259ff762669dfd407c39282aa82f2de9","src/text_system/font_fallbacks.rs":"8451a6f069fe78c76da11377ee17b01aabd3c35aaa494fb329f2ae5a5bf9736f","src/text_system/font_features.rs":"85f901df313e3b8379e65b70a0e69e5dfc7d8280a761e568d1f4293edc4c4834","src/text_system/line.rs":"4dc34424d5c6a1887594dc9bb8ae9b73b6dba6a817988f932dcda7d9fc35d223","src/text_system/line_layout.rs":"5f9a0bba10656a569cde7cad64f12c2a10e5cb9f4645665dcf917572bef0cafe","src/text_system/line_wrapper.rs":"8912c5d16dc00bbcc1f19f56c2f2f4e3b826aa244b4f7c04c62a3934b22f7c4f","src/util.rs":"04397f667bf5d890cce690b96441cd5b8f5eb0a5dd2942ce27b0314be38fa636","src/view.rs":"8e000b2be6904a491c824dc50adf2cbf860f5d240831c847da60b4c9e30ca895","src/window.rs":"4bf5a278cf313cb2a08b7dc777ca27089a45486cb3d350c2c506e1295be6c5fc","src/window/a11y.rs":"3b90e820035fc7e013e752de27ef187974f22d3d845be41a8cae45b0bb1142e5","src/window/a11y/debug.rs":"cf965bda2134e51a6ddd11197e39695d8b100da984e7bf0577d62fb5dff19ab2","src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164"},"package":"f8c3a7e25e5a4789656da980b0316857acbdb72347b5d890d7d0c549bb9fee72"}
+\ No newline at end of file
++{"files":{"Cargo.lock":"5f252274c2d2d9a743d690df450335fdc72dd9e12aeb4dc2626c449b19081d8a","Cargo.toml":"26bca40a7e3bb2c68a06bc6cc00fecc88505af7a408ef322ede48f31a550b365","Cargo.toml.orig":"ccd9604b199cbfd47941e65ac14e00b8700338e40d6a6abf62909640a0562cb9","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"8f95eb732a7b705fe332543acb540229b751fed1a50825fdc59715694af4f71d","build.rs":"f8d5f6a3b835583e479ed84a12fd80572e2bac0283534f3cbc1c6fff19bc14d9","resources/windows/gpui.manifest.xml":"00bce21693c57d15d1a15f1d8814206d9dd80389bbf63ce5a8f3b364891232b6","resources/windows/gpui.rc":"eb3efc3b6af498552a0dd67f69d58e1a53e49155dfe90e4649478ec64dbd6af6","src/_accessibility.rs":"bcdeb209fa6309f5c507d9e8918235e75c18751c1985d0ebed632de643d7ea2e","src/_ownership_and_data_flow.rs":"4edbde237dc322ceac8969028811fd30d87a8bd108475a642c4fb961b2770258","src/action.rs":"d2f7236ab0d2085021391b3826f401865218a0e7790f759a7099d22f2ce7a4fa","src/app.rs":"1aff412dd154694b967d51745ee8fe2b2fbe1811b4e3fd55064a854b6d9c4ce3","src/app/async_context.rs":"ecf9c43fe3e0fc018694dbef1abc9b8a3d5de72d52529068e83da60e02dd0d74","src/app/bench_context.rs":"2fe59222d05a2dead8cf3e12ed00f61e90362f7a04cadc468e1ef9b08f7c8e47","src/app/context.rs":"66f967fb132e67ab415ee2d05f09a9a953533d185dd6e13cfef5ce1015d1d090","src/app/entity_map.rs":"eeb767b821328b054fd6ff50c260638f4dac8b73224a353bbccd13b1dfec3ab1","src/app/headless_app_context.rs":"11f273fc2aeda076cb40b49b5a658d7ea2be50f72d3fe56524b2e78f7a04bc15","src/app/test_app.rs":"b911a8e2568554588ddad12ee890a40eb992494826d12a28f2e55ea7e5f264cf","src/app/test_context.rs":"7d41bf71b3d3ea955ab1233722c61da1e1d7936eb1a2ede942b555abba1f5a1c","src/app/visual_test_context.rs":"726059d7f5f963210d97ab874f36a3fb273f0b8a05622389bbbc31a65cd64ea2","src/arena.rs":"262e6403f8fa505592dddb674028f43c0e41beb1f51aa97e37c917215052580b","src/asset_cache.rs":"cc1eb306523094d2d9a0e15538ce9a4fe29408288bd73e27781ea9a92c1b059e","src/assets.rs":"44e116678b8b351ecb7fb45a3163b58288d551fbc72049ddc7a8d255d589bcff","src/bench.rs":"5a4f4a9a2a6f2102fabd175c11eb2b9d6ebaa7062f92102c4f97016274a05b2d","src/bounds_tree.rs":"c3da5abcd110191eea8b7b73a88bb8d1fd89251549e889c9cd42d1a7857a1b4c","src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/colors.rs":"94b3e7a49d181ad1a2d4cd750ec06de6c773da0cd7ca7ad5e5681798846bafaf","src/debug_overlay.rs":"c5bdef757b2ce28d4b1e584ba2dbaf988df106057bedab23c185b61451425cf4","src/element.rs":"8b4ba648ff12ee8f91a07d353529d9ae29d2360481dacbea23f8fb3ce23f353a","src/elements/anchored.rs":"5b3b476f2e388f73cb1c24d1ce84032d26f715309d3a17ca4180f0fb1f9a294a","src/elements/animation.rs":"7b0dde3c811bf1062e532395f5c8f5b76acb10bfe95cf875ba0e5d6c5dc41c9f","src/elements/canvas.rs":"3e09646e725d31c10a88be290c146d6a6e829e0be173e6bc82c138461668e646","src/elements/container_query.rs":"7e72aab18967e7e16ebbe38c535caf2ac6f881a62cf9f6045922fbeb8a06df07","src/elements/deferred.rs":"86681b4f9dc1c717fcad67ff75e9d2f983c74560fd32a368502bd85346b7b08b","src/elements/div.rs":"a3bed6103f08d75c42322eee530696e930c04f5a554a8c417d9ec6a8ca2633a0","src/elements/image_cache.rs":"7d3586c6e4d5b52a03e1a205daf740e802888f489f805656b0c2d0063086d801","src/elements/img.rs":"1e53a2531f87ff6763ab8c4ce4324a4291e85cb2389b23d573c768f171b87a6c","src/elements/list.rs":"9b156ac1988ffef9d0ef8351318f1fd6457af43dc66a771f6edbdecf24136e72","src/elements/mod.rs":"28dffa24bfff0fd1feaf79645e13a62216efcb62ac6ae2c457ad6ae4a781db9a","src/elements/surface.rs":"f2ec6f75528c2e9116255303fc7bb7c79cefc3fcae52f5bb64bc13e171cbb2fb","src/elements/svg.rs":"ab5412945c36fd0087e95a1544d610cf9308e906b3059835b4c49f98f4b9279e","src/elements/text.rs":"10eafa86282d74c0060b8cb936a0421c6cb48ee016f65c406b88868f28e3d75d","src/elements/uniform_list.rs":"6eb3b0cbcda0f013bc94b84faef227133eb3b28b46e76082672abbd74cc9d43d","src/executor.rs":"b13aff39d4731ef657f9f91b4870f2bcf0bccc8433499ae6370ef1875ff00e12","src/fast/a11y.rs":"9b412faf0ad10e257c27e3da672ada1e92391249c7f2e79b6159f6843758c489","src/fast/bounds_tree.rs":"f39b07358e8921b734da1824f8a81ab76b63f1e57713e4bbe2b5eb5ae6f3c73d","src/fast/change_present.rs":"5877c66fa9930dbdf91eca52a60ef610c805161632943421e55139c4933d41f2","src/fast/composition.rs":"e88967e0d2c0d16d828a14bbfa80174a48fbe0ecba309e9ebf3c82373f73276d","src/fast/damage/declared.rs":"4be5bbdbd4d30475b844080ec14602d262b31c5370d8968ec5fdb1c95c3c9627","src/fast/damage/mod.rs":"b74e7f1d194df7aab9b451e5a0f015c4ee007219b10c96ad4a4dd95b0b13ac6a","src/fast/damage/replay.rs":"b429d1d18c38cb1c9a9a0e8496256ef7f7cf5847b1b386c8a7febea61b272341","src/fast/damage/scroll.rs":"fd166c61a3aa51dd827be3638ab29abdc35a4d1e0a5860256e1b3b16d420683a","src/fast/dependencies.rs":"3cfba2c1e39d0c2cf422d32b8bf39e3993e8975b727c215146745c7536006b3f","src/fast/dispatch.rs":"aa1c5854d228502a509605594a9782044f2cb94d43db7a95c01858e405f67c68","src/fast/dynamic_textures.rs":"90d38e0d91f06f702bd29f4dce9b2977ef6a577b9634e0ee1951a67eba914aa8","src/fast/edit_present.rs":"06fc000ea08f509e16e3c6a42ea1fb1f32922f9ced75276c0d4d79963bfc70d2","src/fast/em_metrics.rs":"e3ceeba56f365edd5cb99da0a6bedf0e6e57a09ffa5db1da89982ae2cabe0a74","src/fast/frame_pacing.rs":"f96aed6842ea18845fd9bbb88895f017eb65d8ff52102ce40ee33d623b6d1384","src/fast/frame_recorder.rs":"d601fba89f5ebd7fba7b335ecddda1344d21cfba19981bb1ab92be7c67856cbe","src/fast/g5_profile.rs":"6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5","src/fast/global_id.rs":"71212dd80362e75dc38908e6e9f723c1190be02afc7bcd97ffec07f8a87a6e4d","src/fast/glyphs.rs":"4684b1689afe5def67af528719cbc168e70831b2555293cd06108ceedfe162f2","src/fast/immediate_present.rs":"9e8c041303cb04ceff580a551250634d06d58411780a300c3378df7006945f39","src/fast/input_latency.rs":"0e2fa8a0f441276398c09bae5c3dd9ca32458fe37a88f566df20f1769ecaf028","src/fast/interactive_text.rs":"4b365ac4a57ae910ae444b726dd9485e518d688a67aebd89bc250d4e80ec0747","src/fast/interactivity.rs":"1e8daad36877117ed1385cedf199e21e6a0e6256f1bba5445a51fab31a1ba906","src/fast/latency_breakdown.rs":"51141e4611389f336409f8a9961e16162a2a070829d78a32382aa959c4b688fc","src/fast/layers/background.rs":"3e8ebd61a96099e4a04c80854ec46ded7db3b82c3769a2d5f2e0ec456afe8a39","src/fast/layers/hover_freeze.rs":"f42f641fc9cf7616e07f836fe1872d2a4341095a58797bf7c3ceb97f9492a031","src/fast/layers/input.rs":"a3b8bb6f880e2193592c7aeff62a3bbdf3f7a536f5d27414c6e2967956a34cf1","src/fast/layers/invalidate.rs":"1f8ca6bf3ade856ec2cfd6d937ac02e67005c220161bd15280ed2593c2b084d3","src/fast/layers/lists.rs":"f8a6c22cb3e12490a5579f828483199003112437bb8d2cf32b136dcd867a5aba","src/fast/layers/mod.rs":"0e3437497f6eb5ba8d4df09464302a3ed616a9bfc037cda88c4d1d5ee968381c","src/fast/layers/overlay.rs":"b56764a7c1be0758de2e4a08ec56f4fe9beb6a948aef531da98d8afade035acc","src/fast/layers/paint.rs":"33b8a1050f93327a9f6171f66f826d53de456bc0b83471ab8ee63a8910dc6916","src/fast/layers/policy.rs":"42e6d9ee48316ca0bd99854bcbffb0f51bdd79805b0096366e530c5a03020fe5","src/fast/layers/record.rs":"79ac7c837daf73544ce8ac7ea0b3f266ea3cfe9e3eac0ae2894f5eee93ad4be9","src/fast/layers/reuse.rs":"73145d100f11d2a2f9d66fd35dca90803babffcb0e2c10b65cd77868e0f556bf","src/fast/layers/scene.rs":"72ffe6268d28606a26151dda28bb260d8d4ce0c27bcf7686619f04ea5bc32acf","src/fast/layers/scroll_to_bottom.rs":"3f125ddecd3c11f30387621bd4f4a4613faaad3ca8532e1544eda9b35a3ae236","src/fast/layers/tiles.rs":"362c7e230bd9cbdf1207bd913148946f074854ba88111e70eec4a357d9172a76","src/fast/layers/verify.rs":"c8e80b565be408a940cc2969d65c1293d73ab30208cd432a45b1bedc3dc58128","src/fast/layers/wheel.rs":"5ecdaeb965b295632b25311f1f9e751d72237536ec6367198f8a290201eac20a","src/fast/layers/work.rs":"d5f999999adede8a0d37a2487f428780670303873bbe7aa1516a942a0e81a7ac","src/fast/layout.rs":"65bcbd49c784363b25c67b9e536c48ac9f741e170f0160a1e822ebf1b543d3c5","src/fast/layout_bounds.rs":"b9d5bc8950bd339eb96423864cf680255b2ceb7db47523ab5127b2d5a62674b4","src/fast/layout_key.rs":"7cf3e633429536a2c322a28d42c3bd68be8c4eef10ce25afba6faef9499d7c5d","src/fast/line_break.rs":"94e8252f8086d6ce3f02f733cc6b06a07eeb55491c87c5b119ae32c5811556fa","src/fast/misc/mod.rs":"07f7e3431c8e6474ba5fcf898187266c62cf0c3a28af6e757fd0c26ecc725073","src/fast/misc/system_power.rs":"cf7ec626c65579abf4c43b237de6904fefe31874c2eda029c23d0f444c8eb8cf","src/fast/misc/touch_fling.rs":"0bc60cd91cd4d18969dcd85498f8f428e5f1beb26e1560588e03813f28dd869a","src/fast/mod.rs":"7a208082b494ee90755fa6753edd630556443381316805801e73f6556378e4a6","src/fast/native_budget.rs":"767425abab99f71cc5c2846c96c3b2cf381cda3788be2341974dbd347054d2e7","src/fast/native_scheduler.rs":"0be9e3890d459a06a43a147d944f00e8947545636c0d598220080bd2bf848b67","src/fast/number_shaping.rs":"9b61e343e7a706d3aafbbf4e96f5d019e13f805e6f75f951a64aede73cc6d8c3","src/fast/owner_present.rs":"9fab423ea5d393ac356d6081d63d7ed88ae609165a79f3fa444bffb5fc48c932","src/fast/p2_work.rs":"7c7f9d08ba15516207306c92f4a843ceedcad2c2eca60026f77de4ee1a0fe794","src/fast/path_cache.rs":"b7e988864c8e687685b93d0bf73acc12d41900498913ad528313ef09ce103c1e","src/fast/present_hint.rs":"7d9c9c2842315f4520049eeba5a2a0d8e3eaa95628a1b1a827a564f41a9a126b","src/fast/present_order.rs":"167ba067eb74acda40da2114f7275aed66059cf63080692f3cdd2094ed77acb9","src/fast/retained.rs":"b8ccfee21ed8d6091a318e26051e00d67e7da37b31caa82b624b597fea919096","src/fast/rounded_clip.rs":"d80d082a83591b472225fcc821c2ed8ffa27ec29efc82b12c3d3cf77006a8b19","src/fast/rounded_clip_fixtures.rs":"40f7c2d9d3c90017308c4f264e734ef0a6fea019324eae9ba1c13bbc5421b364","src/fast/rounded_clip_scene.rs":"a779c2eefdef99109bc31ff5e222b7f63f9dadd7f5579f1aba0562ca05e89c7c","src/fast/scene.rs":"fb400484196556865f314ed19201fd3dc8d9fd17086082e6c7c5b21684caf83e","src/fast/splice.rs":"ce9570877ebd32bbd6d765f0581aafff1b2be87e62dd0cc6b030ba2ea8727053","src/fast/stats.rs":"2213fa204e4810257038b6eb87e036da46fd3490179f2f1b393b79b674d6421e","src/fast/tab_stop.rs":"4720ea84fe4baa6d16a983beac408e99eddbd5112a70ebc7aaf1618e8fa7ad2b","src/fast/tests/a11y.rs":"038c86e7f6f3ef717be82c759c42f80bc04675bdbbf8998730054973b46b485d","src/fast/tests/cached_layout.rs":"aef7c09673aaf5cb03a37ed777efd4b4254df5d44aec02d246b115b21eba2be5","src/fast/tests/dependencies.rs":"131164fada000e865db0a14855e4eab5446f89b45e70a1904414408cd0cdb6b0","src/fast/tests/dispatch.rs":"3b06a195930b698efb0a099016a1f41302c6f93e3bb34c03cbb7559835b215ac","src/fast/tests/dynamic_textures.rs":"77587008d6f6f4d24290eddf1d2f8f4faeb38c64dcb423d907fc95f5d203c31a","src/fast/tests/em_metrics.rs":"ee715b45a547ecd49b3c8573d1bf90c192e40f3880495d712afee408a5d667d1","src/fast/tests/global_id.rs":"d734a0982c17f27d72c64704cb780fcb3961fcccde515357c1435bd3b89aa33e","src/fast/tests/interactive_text.rs":"78a0b5f7b21a77ebb19c40eb38a145027ae365dab7f242226ec0602ca283dcb5","src/fast/tests/layers.rs":"5f2fa1ab72f6ead52df54eb35a8d4d1abbb4dd35d20e9dc53ab52e41911b4b03","src/fast/tests/layers_lists.rs":"bf5a4d1031166e2d97aa549083f38d08fbe8223efe4867683e1c2879f01a7baa","src/fast/tests/layers_oracle.rs":"ff28ee326fccca43f6d3a04bf7f3d76693ee0d09e6096c3101fabdc1177f35e6","src/fast/tests/layout.rs":"59c264ee686a82e423f9bfdf13f0237212257f5763b84940cb666be0a5b32406","src/fast/tests/misc/mod.rs":"fab764d2251093b6d0c37340341e49bd6683cff2813cb0bf7f778069687291a0","src/fast/tests/misc/system_power.rs":"9fab23d3a8f9cb88212dcbb0fd60773693e29bd8229a25ac6e06697b8d6f3643","src/fast/tests/misc/touch_fling.rs":"53ba3448532f902887915df918b4bb075f6f3bbd83339d1701ac0f88ca0bac08","src/fast/tests/mod.rs":"4c85497560345357513aa676977dd3eb2456a77353b93aaaafbf6eb1512d3865","src/fast/tests/number_shaping.rs":"36a705b368b098ab90abe852daf9b105bf40a297a1d3a10b38c53f082d7055ff","src/fast/tests/oracle.rs":"4e2c4f8ec0241e53964176b2ea394a5d5c178fe2e95e5068d26f48667bc12804","src/fast/tests/path_cache.rs":"25339c06e4f2749ad9e44b1655bd6e5eaabf77fe1651d366576a8a24d8268cb9","src/fast/tests/retained.rs":"50cf55cbb668eb38fd37e7304835716a1ebc51440399565c77d703830845e82c","src/fast/tests/retained_bench.rs":"0b3ff42cdea7523fe547f46e67264b14b411580f18cd88dbb4bb6ec60c315943","src/fast/tests/scene_order.rs":"fa64729ea8e31b8cbbb3ee380f39aede0d7258872d0de81c6941e716899a39ac","src/fast/tests/scroll_to_bottom.rs":"46f23bb69b83c7ed3990cd941d002c8bdd7ede734f7de1170253226977ff43cb","src/fast/tests/splice.rs":"3e465816742bb66cb403d29847457d72eee8b7635fb17b94c5038d76abe7ce12","src/fast/tests/splice_late_layout.rs":"d0ca349a78cc8b097d62569637c7b2b3ffbb222d430808687d6562b5b62fc9d4","src/fast/tests/support.rs":"3f03be647282801d4f9221eea37b70c68b597386c6942935d05efb51a0413fc4","src/fast/tests/tab_stops.rs":"47016a4eac6817bb2f696c8f0525b8989ef0fe70c1057c150959e04ea4a48c5c","src/fast/tests/text.rs":"6f8b25f9870fa336bdd153673258e12324a827fc273ff743f781a89474d3e25d","src/fast/tests/text_shaping.rs":"4ec2e056ad1f8b7883c862ea92dde98fec5cabc561714f59c92e9bf9ea94233a","src/fast/tests/tracked_entities.rs":"0699a7fb946827fae4a4488664bd7b82f3322062f177cb93a3ab96aa2c4080fe","src/fast/tests/wheel_notifies.rs":"a41e607fe922ddd80e5a726a4784e307118fa56f5f831ed155cee70276a79ec7","src/fast/text.rs":"3505d68e4a644b286521770bd26009667d21a4fa2e33c9bf06e87215dd61f3ea","src/fast/text_style.rs":"375be6d8c8c8d0b54ec4552bcecd51e9517ad32f6fa3a94ba9abe076cc9cc639","src/fast/tracked_entities.rs":"16171f48408a7cc224333e641a1b96a3502f9ae53c74811555f417e63f1fe469","src/fast/windows_manifest.rs":"e3dc55ca61b752ae8435dc67b3efebcf7c0a10312b61c675e8b18ab94724cf0d","src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/gestures.rs":"9b0ee581f2e709719219ce94224e977b5d880dec6cd94cc9adc0143a1ded0eef","src/global.rs":"c52ddc647f712282a3a1f3629f864d0868966169fee7aff5f1f8d27e67f3f077","src/gpui.rs":"6d4b7f43e4f31a70192af8f8f843ad6195b8ef3a0496b1b33d66c28b44165ae2","src/hot_reload.rs":"9f756bb1bc5c6e5dc9fd5000ea5812cc5440006166d54c8982c3bdea70062de9","src/input.rs":"26389e49d981b6febce864e2732fbc60532d7e589105eac3fc68a4ce41d4be60","src/inspector.rs":"39a2790b992b2c354eccb4d60a7070e41628a86c5463d339f9c7b8fa250c1ede","src/interactive.rs":"1f6eda4a1113e968c42cd19e6927f490c34b27c4e74e17a3fdb383e9dbb2bb34","src/key_dispatch.rs":"778b082cdf7afd47149c9a5001cca2a4df21d9b07065654cdef15cf533f6dcec","src/keymap.rs":"a3dde9fafbbafe6b7488408401a4108f7dde5403b08d613eb05b438335efec00","src/keymap/binding.rs":"537b9ef263b344e1a421d4fa5a8a1fdfdf49e31b0c7ab96d0bf0abaf669e6306","src/keymap/context.rs":"6a5ff896e384a712ab0b62916e18d7ac41f34e0a2a204aaa532f5e8a1d339d8e","src/path_builder.rs":"ccf024a2668e8bdb4c7f60e1d47e0c19dcd0d7327bfcdaa9e8f499a13e676181","src/platform.rs":"635b9464257f5e073db31e00d4e039fa1dcfe0daec5e85c533e3b82574ba35cd","src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/platform/test/window.rs":"3b94166d519b600b47004b27f59c67c9e212d31ce7384986a06c56e03bcda068","src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/platform_scheduler.rs":"db193099a1b790d8658e1f056b393bb03df5b97f2c89f60c0ebca7186bdc0a51","src/prelude.rs":"cbbef2e02b205044bb46dbe0e5353af35dfa466bcecb45078947994958ef133d","src/profiler.rs":"46450da2077a4dce7a624c3a6047a1151b35dc04cb8ba896f0623e9501d30c97","src/profiler/actions.rs":"1907458a07d8370f19652fb60bb0bf1ef8ee8baf3e5fe4d04fc54f380e586d8f","src/profiler/hang.rs":"1d32f5e43c0b61ddbd8083662ad3a129f67f66c9c607dd555c98c9cefa041c7e","src/profiler/hang/monitor.rs":"4000e36cea97480ee811dcf4c1839b0d8ca78fc61d885a38dd02f8c84030fa53","src/profiler/journal.rs":"66b07a3d29c2585d56886c5a6984022fed70cbc6e11f1ceb4ac331315042132a","src/queue.rs":"222046376a0d51aea828546db4974b1ee58083e2230c8e6df2861ade5c99edeb","src/randomized_element_tree.rs":"06d52c24bdc467376ed23261975c2c382468f94f1ae5c3956337535e7d855e46","src/scene.rs":"bb1c946f31adb4955a4fca6fda680f72a1e795283d3678bdad2132fcc8b0abb0","src/seeds.rs":"5ee929b48bf3f5b0fa6ba0dd99cb87371ba4dfcf0c09814494b3af3b4fd5971c","src/shared_uri.rs":"7a0a4feb3e290bb3f2c15fd4c8ee4c8ca3a9a5974e04ec084c4f8f0f3fc89248","src/spring.rs":"1cdc32dc3fd2d2b8cbdc7809e51c276ced938592dd08083fe7cc063a02086663","src/style.rs":"6a71ba312dc690b6e71793f5cf5590342612daffc9887f2511f006e2b86f3ba2","src/styled.rs":"94ecc23fb711e38ba674772cec54beee820d5cdafdc14de3bcfe101bf7ab984a","src/subscription.rs":"cc7849f6099ccad7c9e9ede007b6e5373f1fab41fb05affd2719654dab1d8915","src/svg_renderer.rs":"4f002bcfa1be479e77665c6144629ab95a932e55e52d29142e46f31949e958ca","src/tab_stop.rs":"0c14aec0196ad632601015e166dfcd3df72228292646120bbc3857c3631cd680","src/taffy.rs":"e6325ab2c475e1f8e6d422fe2e3701bb497e7772e76bcbb279efc56390a0ff50","src/test.rs":"205f9f481fe843470dca43972853f4d64b23ddd03ee9b26eebbf2a2508a9c65f","src/text_system.rs":"32cb536dfb33a2a74fd6f0b24482e6a5259ff762669dfd407c39282aa82f2de9","src/text_system/font_fallbacks.rs":"8451a6f069fe78c76da11377ee17b01aabd3c35aaa494fb329f2ae5a5bf9736f","src/text_system/font_features.rs":"85f901df313e3b8379e65b70a0e69e5dfc7d8280a761e568d1f4293edc4c4834","src/text_system/line.rs":"4dc34424d5c6a1887594dc9bb8ae9b73b6dba6a817988f932dcda7d9fc35d223","src/text_system/line_layout.rs":"5f9a0bba10656a569cde7cad64f12c2a10e5cb9f4645665dcf917572bef0cafe","src/text_system/line_wrapper.rs":"8912c5d16dc00bbcc1f19f56c2f2f4e3b826aa244b4f7c04c62a3934b22f7c4f","src/util.rs":"04397f667bf5d890cce690b96441cd5b8f5eb0a5dd2942ce27b0314be38fa636","src/view.rs":"8e000b2be6904a491c824dc50adf2cbf860f5d240831c847da60b4c9e30ca895","src/window.rs":"4bf5a278cf313cb2a08b7dc777ca27089a45486cb3d350c2c506e1295be6c5fc","src/window/a11y.rs":"3b90e820035fc7e013e752de27ef187974f22d3d845be41a8cae45b0bb1142e5","src/window/a11y/debug.rs":"cf965bda2134e51a6ddd11197e39695d8b100da984e7bf0577d62fb5dff19ab2","src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164"},"package":"f8c3a7e25e5a4789656da980b0316857acbdb72347b5d890d7d0c549bb9fee72"}
+\ No newline at end of file
+--- a/vendor/gpui-fast-macos-0.1.14/src/fast/frame_pacing.rs
++++ b/vendor/gpui-fast-macos-0.1.14/src/fast/frame_pacing.rs
+@@ -74,6 +74,7 @@
+         gpui::fast_view_link_requested(),
+         gpui::fast_force_legacy_link(),
+     );
++    gpui::fast_refresh_slot_source(window, choice == Choice::Metal);
+     gpui::fast_latency_config(
+         window,
+         "g5_frame_source",
+--- a/vendor/gpui-fast-macos-0.1.14/src/window.rs
++++ b/vendor/gpui-fast-macos-0.1.14/src/window.rs
+@@ -3938,6 +3938,7 @@
+ extern "C" fn window_did_change_screen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+     let window_state = unsafe { get_window_state(this) };
+     let mut lock = window_state.as_ref().lock();
++    gpui::fast_refresh_slot_reset(lock.handle.window_id());
+     lock.start_display_link(&window_state);
+     drop(lock);
+     update_window_scale_factor(&window_state);
+@@ -4274,6 +4275,7 @@
+     let FrameSource::Metal(metal_frames) = &lock.frame_source else {
+         return;
+     };
++    gpui_apple::display_link::observe_refresh_target(latency_window, update);
+     let metal_frames = metal_frames.clone();
+     let base_ready =
+         lock.renderer.order_source_ready(latency_window, 1) && lock.renderer.frame_handoff_ready();
+--- a/vendor/gpui-fast-macos-0.1.14/.cargo-checksum.json
++++ b/vendor/gpui-fast-macos-0.1.14/.cargo-checksum.json
+@@ -1 +1 @@
+-{"files":{"Cargo.lock":"3e1a4a754858f6f315b7e1c65764e4eb3c186e16b045f630b44f42c91f5fd35b","Cargo.toml":"71f23fc23e96562a438f68abdb5fdf6545e888bc5a0d13e1b572af38af013d42","Cargo.toml.orig":"c8dca34b1c67d5f8c39373111ed7d1b50d9874dacd894c539613b83a95d629a4","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"2b23f4abc373d215b4d890620ed42f39e8a654c21d3ced056bba78f6ddb1e776","src/display.rs":"eb232a1ab75d8199741e2cc800b21acc725eeddcf8883ff05baf2fcc5ce2d260","src/display_link.rs":"6edc05e0e0df0cfb6a9bb068147f5036d1af4e2dab77e8cb246b3197140a2d3b","src/events.rs":"dce8446c49d37f61ac2c23ceb0c5b5817a8fd1f3a71f2dba53e6d8efcbbe5c94","src/fast/composition.rs":"4090e74597eb787bd04f581187208098a3a584974e544282ae1275872abbc2d5","src/fast/composition_tests.rs":"a74054da639574668f50ac48cf864b03ff88576e6821ada6432f05c58cda2651","src/fast/mod.rs":"064a00c5c2dde3dbdf96a612dec637521dec4ea2c836e20dba0a61880568e54a","src/gpui_macos.rs":"c1a048ce4016ea5fcff4aafffdcaf4270b2e2647a9856e05e316dbbd250e7877","src/keyboard.rs":"6a017f020ba10396e1ef827a036a6181644f2fe62d3ac4a7721781e2f08feeaa","src/pasteboard.rs":"05d01ac0c7e532a16eb0a962ebd1299b0cacaf64616d3d0d11a1495b5feac994","src/platform.rs":"8e995a525360af7dcce35f8240304e2eb22bb91256c39a21d16c77ff49188937","src/screen_capture.rs":"996c4308d93aea1c809e27baa2ac42b18d038a677cfdd599e481abf5ad200d4b","src/system_notifications.rs":"df8374f075932996d58b99c043d97a82e1cefebab79e5b0f4648c8a3776ea5fe","src/window.rs":"c2c22e77bcb72e89dd32a2e6ee4684b062c244bce746c7f8fd3e0e9969840158","src/window_appearance.rs":"c1ea31769bfd6b324339525b8ffec3be0f59a24495a7e491c1df66bd43db5b75","src/fast/latency.rs":"0bb6a0f0aceb1d4f93301a4fea57c2a0a56af1ddc6e429a3eb7c992ba0e0f4b4","src/fast/immediate_present.rs":"e95353e789ac9f14d77784e5deeaadfd43f9ad5ed1523457aed4de567bd3eb70","src/fast/present_order.rs":"dcfe3a81dcd6171ccff46e25173f0c4e7351a15f4a9517cd0ce0f4dd47452afe","src/fast/frame_pacing.rs":"7ecb8506e30bbae1148a5f129567b8d817fa11015ca92e07f4c9dea2d3a3ee43","src/fast/display_sync.rs":"369cfcbd0571b18e303f451fb15d989555fb59ae2c5b37af325463fa13bf91e9"},"package":"192b5731d190f840ad7868d1bb8c1c1fe70007a747cc8d2f60700699ca4318e0"}
+\ No newline at end of file
++{"files":{"Cargo.lock":"3e1a4a754858f6f315b7e1c65764e4eb3c186e16b045f630b44f42c91f5fd35b","Cargo.toml":"71f23fc23e96562a438f68abdb5fdf6545e888bc5a0d13e1b572af38af013d42","Cargo.toml.orig":"c8dca34b1c67d5f8c39373111ed7d1b50d9874dacd894c539613b83a95d629a4","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"2b23f4abc373d215b4d890620ed42f39e8a654c21d3ced056bba78f6ddb1e776","src/display.rs":"eb232a1ab75d8199741e2cc800b21acc725eeddcf8883ff05baf2fcc5ce2d260","src/display_link.rs":"6edc05e0e0df0cfb6a9bb068147f5036d1af4e2dab77e8cb246b3197140a2d3b","src/events.rs":"dce8446c49d37f61ac2c23ceb0c5b5817a8fd1f3a71f2dba53e6d8efcbbe5c94","src/fast/composition.rs":"4090e74597eb787bd04f581187208098a3a584974e544282ae1275872abbc2d5","src/fast/composition_tests.rs":"a74054da639574668f50ac48cf864b03ff88576e6821ada6432f05c58cda2651","src/fast/mod.rs":"064a00c5c2dde3dbdf96a612dec637521dec4ea2c836e20dba0a61880568e54a","src/gpui_macos.rs":"c1a048ce4016ea5fcff4aafffdcaf4270b2e2647a9856e05e316dbbd250e7877","src/keyboard.rs":"6a017f020ba10396e1ef827a036a6181644f2fe62d3ac4a7721781e2f08feeaa","src/pasteboard.rs":"05d01ac0c7e532a16eb0a962ebd1299b0cacaf64616d3d0d11a1495b5feac994","src/platform.rs":"8e995a525360af7dcce35f8240304e2eb22bb91256c39a21d16c77ff49188937","src/screen_capture.rs":"996c4308d93aea1c809e27baa2ac42b18d038a677cfdd599e481abf5ad200d4b","src/system_notifications.rs":"df8374f075932996d58b99c043d97a82e1cefebab79e5b0f4648c8a3776ea5fe","src/window.rs":"02336ae8f060f63a0661449feafeb77a88c4c96cb256ea853d00aa7dc72d862e","src/window_appearance.rs":"c1ea31769bfd6b324339525b8ffec3be0f59a24495a7e491c1df66bd43db5b75","src/fast/latency.rs":"0bb6a0f0aceb1d4f93301a4fea57c2a0a56af1ddc6e429a3eb7c992ba0e0f4b4","src/fast/immediate_present.rs":"e95353e789ac9f14d77784e5deeaadfd43f9ad5ed1523457aed4de567bd3eb70","src/fast/present_order.rs":"dcfe3a81dcd6171ccff46e25173f0c4e7351a15f4a9517cd0ce0f4dd47452afe","src/fast/frame_pacing.rs":"d721c6c4aa2576b9988978115cdfeb034dc40cb9b24dbb230c9ddee8db65533b","src/fast/display_sync.rs":"369cfcbd0571b18e303f451fb15d989555fb59ae2c5b37af325463fa13bf91e9"},"package":"192b5731d190f840ad7868d1bb8c1c1fe70007a747cc8d2f60700699ca4318e0"}
+\ No newline at end of file
+--- a/crates/rustui-gpui-fast-macos/src/fast/frame_pacing.rs
++++ b/crates/rustui-gpui-fast-macos/src/fast/frame_pacing.rs
+@@ -74,6 +74,7 @@
+         gpui::fast_view_link_requested(),
+         gpui::fast_force_legacy_link(),
+     );
++    gpui::fast_refresh_slot_source(window, choice == Choice::Metal);
+     gpui::fast_latency_config(
+         window,
+         "g5_frame_source",
+--- a/crates/rustui-gpui-fast-macos/src/window.rs
++++ b/crates/rustui-gpui-fast-macos/src/window.rs
+@@ -3938,6 +3938,7 @@
+ extern "C" fn window_did_change_screen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+     let window_state = unsafe { get_window_state(this) };
+     let mut lock = window_state.as_ref().lock();
++    gpui::fast_refresh_slot_reset(lock.handle.window_id());
+     lock.start_display_link(&window_state);
+     drop(lock);
+     update_window_scale_factor(&window_state);
+@@ -4274,6 +4275,7 @@
+     let FrameSource::Metal(metal_frames) = &lock.frame_source else {
+         return;
+     };
++    gpui_apple::display_link::observe_refresh_target(latency_window, update);
+     let metal_frames = metal_frames.clone();
+     let base_ready =
+         lock.renderer.order_source_ready(latency_window, 1) && lock.renderer.frame_handoff_ready();
+--- a/crates/rustui-gpui-fast-macos/.cargo-checksum.json
++++ b/crates/rustui-gpui-fast-macos/.cargo-checksum.json
+@@ -1 +1 @@
+-{"files":{"Cargo.lock":"3e1a4a754858f6f315b7e1c65764e4eb3c186e16b045f630b44f42c91f5fd35b","Cargo.toml":"71f23fc23e96562a438f68abdb5fdf6545e888bc5a0d13e1b572af38af013d42","Cargo.toml.orig":"c8dca34b1c67d5f8c39373111ed7d1b50d9874dacd894c539613b83a95d629a4","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"2b23f4abc373d215b4d890620ed42f39e8a654c21d3ced056bba78f6ddb1e776","src/display.rs":"eb232a1ab75d8199741e2cc800b21acc725eeddcf8883ff05baf2fcc5ce2d260","src/display_link.rs":"6edc05e0e0df0cfb6a9bb068147f5036d1af4e2dab77e8cb246b3197140a2d3b","src/events.rs":"dce8446c49d37f61ac2c23ceb0c5b5817a8fd1f3a71f2dba53e6d8efcbbe5c94","src/fast/composition.rs":"4090e74597eb787bd04f581187208098a3a584974e544282ae1275872abbc2d5","src/fast/composition_tests.rs":"a74054da639574668f50ac48cf864b03ff88576e6821ada6432f05c58cda2651","src/fast/mod.rs":"064a00c5c2dde3dbdf96a612dec637521dec4ea2c836e20dba0a61880568e54a","src/gpui_macos.rs":"c1a048ce4016ea5fcff4aafffdcaf4270b2e2647a9856e05e316dbbd250e7877","src/keyboard.rs":"6a017f020ba10396e1ef827a036a6181644f2fe62d3ac4a7721781e2f08feeaa","src/pasteboard.rs":"05d01ac0c7e532a16eb0a962ebd1299b0cacaf64616d3d0d11a1495b5feac994","src/platform.rs":"8e995a525360af7dcce35f8240304e2eb22bb91256c39a21d16c77ff49188937","src/screen_capture.rs":"996c4308d93aea1c809e27baa2ac42b18d038a677cfdd599e481abf5ad200d4b","src/system_notifications.rs":"df8374f075932996d58b99c043d97a82e1cefebab79e5b0f4648c8a3776ea5fe","src/window.rs":"c2c22e77bcb72e89dd32a2e6ee4684b062c244bce746c7f8fd3e0e9969840158","src/window_appearance.rs":"c1ea31769bfd6b324339525b8ffec3be0f59a24495a7e491c1df66bd43db5b75","src/fast/latency.rs":"0bb6a0f0aceb1d4f93301a4fea57c2a0a56af1ddc6e429a3eb7c992ba0e0f4b4","src/fast/immediate_present.rs":"e95353e789ac9f14d77784e5deeaadfd43f9ad5ed1523457aed4de567bd3eb70","src/fast/present_order.rs":"dcfe3a81dcd6171ccff46e25173f0c4e7351a15f4a9517cd0ce0f4dd47452afe","src/fast/frame_pacing.rs":"7ecb8506e30bbae1148a5f129567b8d817fa11015ca92e07f4c9dea2d3a3ee43","src/fast/display_sync.rs":"369cfcbd0571b18e303f451fb15d989555fb59ae2c5b37af325463fa13bf91e9"},"package":"192b5731d190f840ad7868d1bb8c1c1fe70007a747cc8d2f60700699ca4318e0"}
+\ No newline at end of file
++{"files":{"Cargo.lock":"3e1a4a754858f6f315b7e1c65764e4eb3c186e16b045f630b44f42c91f5fd35b","Cargo.toml":"71f23fc23e96562a438f68abdb5fdf6545e888bc5a0d13e1b572af38af013d42","Cargo.toml.orig":"c8dca34b1c67d5f8c39373111ed7d1b50d9874dacd894c539613b83a95d629a4","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","README.md":"2b23f4abc373d215b4d890620ed42f39e8a654c21d3ced056bba78f6ddb1e776","src/display.rs":"eb232a1ab75d8199741e2cc800b21acc725eeddcf8883ff05baf2fcc5ce2d260","src/display_link.rs":"6edc05e0e0df0cfb6a9bb068147f5036d1af4e2dab77e8cb246b3197140a2d3b","src/events.rs":"dce8446c49d37f61ac2c23ceb0c5b5817a8fd1f3a71f2dba53e6d8efcbbe5c94","src/fast/composition.rs":"4090e74597eb787bd04f581187208098a3a584974e544282ae1275872abbc2d5","src/fast/composition_tests.rs":"a74054da639574668f50ac48cf864b03ff88576e6821ada6432f05c58cda2651","src/fast/mod.rs":"064a00c5c2dde3dbdf96a612dec637521dec4ea2c836e20dba0a61880568e54a","src/gpui_macos.rs":"c1a048ce4016ea5fcff4aafffdcaf4270b2e2647a9856e05e316dbbd250e7877","src/keyboard.rs":"6a017f020ba10396e1ef827a036a6181644f2fe62d3ac4a7721781e2f08feeaa","src/pasteboard.rs":"05d01ac0c7e532a16eb0a962ebd1299b0cacaf64616d3d0d11a1495b5feac994","src/platform.rs":"8e995a525360af7dcce35f8240304e2eb22bb91256c39a21d16c77ff49188937","src/screen_capture.rs":"996c4308d93aea1c809e27baa2ac42b18d038a677cfdd599e481abf5ad200d4b","src/system_notifications.rs":"df8374f075932996d58b99c043d97a82e1cefebab79e5b0f4648c8a3776ea5fe","src/window.rs":"02336ae8f060f63a0661449feafeb77a88c4c96cb256ea853d00aa7dc72d862e","src/window_appearance.rs":"c1ea31769bfd6b324339525b8ffec3be0f59a24495a7e491c1df66bd43db5b75","src/fast/latency.rs":"0bb6a0f0aceb1d4f93301a4fea57c2a0a56af1ddc6e429a3eb7c992ba0e0f4b4","src/fast/immediate_present.rs":"e95353e789ac9f14d77784e5deeaadfd43f9ad5ed1523457aed4de567bd3eb70","src/fast/present_order.rs":"dcfe3a81dcd6171ccff46e25173f0c4e7351a15f4a9517cd0ce0f4dd47452afe","src/fast/frame_pacing.rs":"d721c6c4aa2576b9988978115cdfeb034dc40cb9b24dbb230c9ddee8db65533b","src/fast/display_sync.rs":"369cfcbd0571b18e303f451fb15d989555fb59ae2c5b37af325463fa13bf91e9"},"package":"192b5731d190f840ad7868d1bb8c1c1fe70007a747cc8d2f60700699ca4318e0"}
+\ No newline at end of file
+--- a/vendor/gpui-fast-apple-0.1.14/src/display_link.rs
++++ b/vendor/gpui-fast-apple-0.1.14/src/display_link.rs
+@@ -107,3 +107,11 @@
+         self.link.invalidate();
+     }
+ }
++
++/// Transfer the predicted presentation edge to the scheduler's monotonic clock.
++pub fn observe_refresh_target(window: gpui::WindowId, update: &CAMetalDisplayLinkUpdate) {
++    if let Some(generation) = gpui::fast_refresh_slot_generation(window) {
++        let target: f64 = unsafe { msg_send![update, targetPresentationTimestamp] };
++        crate::fast::presented::observe_phase(window, generation, target);
++    }
++}
+--- a/vendor/gpui-fast-apple-0.1.14/src/fast/presented.rs
++++ b/vendor/gpui-fast-apple-0.1.14/src/fast/presented.rs
+@@ -9,6 +9,10 @@
+ #[link(name = "QuartzCore", kind = "framework")]
+ unsafe extern "C-unwind" {
+     fn CACurrentMediaTime() -> f64;
++}
++pub(crate) fn observe_phase(window: gpui::WindowId, generation: u64, target: f64) {
++    // SAFETY: QuartzCore's host clock has no preconditions.
++    gpui::fast_refresh_slot_observe(window, generation, target, unsafe { CACurrentMediaTime() });
+ }
+ pub(crate) fn observe(drawable: &ProtocolObject<dyn CAMetalDrawable>) {
+     let Some(tag) = gpui::fast_present_tag() else {
+--- a/vendor/gpui-fast-apple-0.1.14/src/fast/present_order.rs
++++ b/vendor/gpui-fast-apple-0.1.14/src/fast/present_order.rs
+@@ -88,9 +88,17 @@
+             s.tickets.insert(id, (key, ticket));
+             id
+         };
++        let phase = gpui::fast_refresh_slot_generation(window)
++            .filter(|_| objc2_quartz_core::CAMetalDrawable::layer(d).displaySyncEnabled());
+         let live = live.clone();
+         let block = RcBlock::new(
+-            move |_: NonNull<ProtocolObject<dyn objc2_metal::MTLDrawable>>| {
++            move |drawable: NonNull<ProtocolObject<dyn objc2_metal::MTLDrawable>>| {
++                if let Some(generation) = phase {
++                    // A synchronized drawable supplies the actual display edge while
++                    // immediate rendering has temporarily detached the Metal link.
++                    let shown: f64 = unsafe { objc2::msg_send![drawable.as_ref(), presentedTime] };
++                    crate::fast::presented::observe_phase(window, generation, shown);
++                }
+                 let wake = {
+                     let mut s = live.lock().unwrap();
+                     if s.tickets.get(&id).is_some_and(|v| v.0 == key) {
+--- a/vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json
++++ b/vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json
+@@ -1 +1 @@
+-{"files":{"Cargo.lock":"603d518bb73d00d2ff0fc288047f9442a54ab3418d99c1a8222f8900f2c5d414","Cargo.toml":"e5d4442c4a5dfd6c52edae85af5c7b69fc70e294bf133f79ccdcf65053344faa","Cargo.toml.orig":"a2dfd35c8202cab2acfcfd1c42433cbbe1ef6caa0499f5f6dce13924d91895d6","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","NOTICE":"c594f7da65e13f57a429bb105cf87c9a5294fc703d92b138d2faea9980013e7c","README.md":"118a9817d5a41aebb675e83da70d87d28930cdef6c6ec0cc8b19fd87a201cbe2","build.rs":"cc05fa1dd22c2115da3385c7ec9a0d06cdae73cf4eaad630b193ac06731c292a","src/dispatcher.rs":"21ec54613d48cd3c419f2f694f75460d1019491c2406a7ed4dfa3374c84824cf","src/display_link.rs":"10d4565c5a49620ab2b80ec3210d1ff13c452b3843e4157be3aeff5f29b73259","src/fast/color_bitmap_fonts.rs":"1e670f525ba3a0ccd23940e01e1a0b88b37acdbc6404f75dcccf765a5f63c06a","src/fast/composition.rs":"8048314966a916aca42f7473bd09323dcb2bd4b619c65311275ee51554deeb3e","src/fast/damage/frame.rs":"ccd763b2b9f77f554878fabf96008b35fe1336f4ce29b382a77ee3baf7170045","src/fast/damage/frame/proof.rs":"8e7066472d139c317ab70b52113e942a68c12a0ae335e88aafd54b9886b40672","src/fast/damage/inputs.rs":"d668c0b7ec62ffcee2da53a6a8dc32089caf9c88de76ab38eb3249ec54591cc8","src/fast/damage/metrics.rs":"5626ac86a8b2734f56eff459570c08003a2aa60f5f215212efb08a12e86d131b","src/fast/damage/mod.rs":"d81b98f45537b368ba5b4df6081ee3b696a5dcf558f7b3b79530a44a6c1a9649","src/fast/damage/partial.rs":"129c3cfe0314931f927a1956bde1bfbc0352ef4d6a8459bdcc67ad251270e1e7","src/fast/damage/plan.rs":"3669fb2f3ac433789a4ea571ab9deb323cc9fa14dabb9a0df77be5b1135495dc","src/fast/damage/retained.rs":"5a5ff8ef4fad06a400c22b0d9ba3b5e86a28735ef3bc3d87dfd88c531f9dd769","src/fast/damage/shaders.rs":"3653e7da81a71aef4e1650001ce3dbee79403e2ab270c482d2471f6dabc83492","src/fast/damage/verify.rs":"cff84aa02ab18c2d7ca073c1a061447264d6c80701e86085a18826cb18d13208","src/fast/dynamic_textures.rs":"c45088caf11ab5c1d16f3f0ed2afbb83719d55122a536caf3841383ff7293541","src/fast/font_fallbacks.rs":"0857cdd0c25fa1ed7cff52f423692cc905f31a288ed7905a1fdefb29e611f711","src/fast/layers/composite.rs":"f7b48577abe3d0c503fc9b294f5ce1fa980812b6a3fa164052cd6e2921e74242","src/fast/layers/mod.rs":"ea50d20f8f51a8e7e4c39ef4d5859faa74d5f66ef56d73f92113261c543c9509","src/fast/layers/raster.rs":"73624582017003289a7f20b0dc8d0f11ac3a1c748db3fb4fddc02c85a9a8ab48","src/fast/layers/tests.rs":"19253d11c3ed809e96919d6af4e2bf6e1710ffae67ce641a9f8cccdf18f13249","src/fast/layers/tile_cache.rs":"66f539be39587a9b7f61fe976945dde5d2b0958535c0e9b15ad90c5ae9b20c1c","src/fast/mod.rs":"7e4f88d3f76b86eda9358cfa19b24baa9c5855492ecaaa4cc60125e626282088","src/fast/paths.rs":"6784c1abdcbc2fb929173bbc7130bde61a07df044d1638757e3e96ddf3be9e8d","src/fast/release_gpui/src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/fast/release_gpui/src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/fast/release_gpui/src/platform.rs":"870554ea44a3933ccc257691740252b3cfcbef0452f5690c7e398da0e2b8173d","src/fast/release_gpui/src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/fast/release_gpui/src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/fast/release_gpui/src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/fast/release_gpui/src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/fast/release_gpui/src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/fast/release_gpui/src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/fast/release_gpui/src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/fast/release_gpui/src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/fast/release_gpui/src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/fast/release_gpui/src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/fast/release_gpui/src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/fast/release_gpui/src/platform/test/window.rs":"0a9e1c0a0ce8885e64439bfda766a5c39fed5f2fffae3781e56104031ee4012e","src/fast/release_gpui/src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/fast/release_gpui/src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/fast/release_gpui/src/scene.rs":"a0c39f4a306c103c559b444ced54df6039362c8d0af2af0f8b380661e7971fbd","src/fast/release_gpui/src/window.rs":"cb34d06d7ad329aa59bbc64396f25b0777b9b0b1e26084afe4f2159ff87f862f","src/fast/release_gpui/src/window/a11y.rs":"2a049d83c2c71bab12c51e147c9552707b39360eec08cb24fc7a1daa7eb954e6","src/fast/release_gpui/src/window/a11y/debug.rs":"9de446535b8d49f5f674690cfb0f80da751036e51231f351426ba53460598916","src/fast/release_gpui/src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164","src/fast/rounded_clip.rs":"5d877b4e4a5079ee686483069eccf3cdcc3b6b30654632433ce1609c82c8809a","src/fast/rounded_clip_shader.rs":"e48e86dee268738339c89589279be7fcf9a44d8ad62c43a56c6cf5d722e216b1","src/fast/text_system.rs":"98fd94a56c558e95d777501066cc61fd8f8ab80e1bc1de752d43c0a3b7f2c493","src/gpui_apple.rs":"beea50f2affe50fa7d3fa0df4603e3e1c7e7fdb781ebc5dbb8eca7eb3a1167d5","src/keychain.rs":"636ce5b08fe6e939dfef73fafc3be719b21b35da356a7d7053afe4dbf4d6f71c","src/metal_atlas.rs":"cff0ce93f0cb0069abfda1037cbd9e674b30ea7365e9a3eb297e76d316c5f782","src/metal_renderer.rs":"5da8ee6be1bab083fde09f5d15a2c71dd60b3db868ec727c7b0b5d1b340cc417","src/open_type.rs":"7eb18da02690f18b0f6e0001f9f5ee9a6cac0b26912912bb3f9724dc1963aa8e","src/process_info.rs":"533288f7707bfeaeea53f753d25c7af676235ebff57910bb79331f68492be139","src/shaders.metal":"69cc463a3c2289b7cb503926e3905a728d791924aa6f0e304a52200a484ed25b","src/text_system.rs":"2145eac56f6f72dcb7a0716fcbdcac8a3520a7e10793528e733cb12043d0d04c","src/fast/presented.rs":"775fc71fc011bc737f250cec2d6885e5f5453369b473c889b3adc2840a482418","src/fast/latency.rs":"45ed9236950b1c067f01ef254927ac0f89ae1f6585aa8201bcde34f9a9cfc479","src/fast/immediate_present.rs":"12fd20c563b378f37858cd96c52b102c200e7d44da46e6c5f98bb98dd70b0ba1","src/fast/present_order.rs":"76bdde45888585afd1fa4677fcf3df688343a7f5a70ce709a7e4421b4d5ffa2b","src/fast/frame_pacing.rs":"20932cc8dc3262c9ed97bcbd9f81958f3c165a83fbb7459f9e666ad1dbac1f35","src/fast/late_drawable.rs":"a902f2d5924f823487dfd9d2ab4f032dd938ccec0dc83a5575da438c5f384e5b","src/fast/input_gpu_metrics.rs":"a4cf2825c8a5d2c6a1802a23dcc4d723af38b7b49b07468e13f546439bbe792b","src/fast/damage/cpu.rs":"c82029c6f8c2b127f2dc1c8fb6aa030a284d52299e0a54f6df1cfb50c4656d2e","src/fast/damage/encode.rs":"7cc84182fd36b8078406d4e0f5100b4ed081c43cf037ecbd654c8fd6f1cd1fb8","src/fast/damage/frame/backoff.rs":"85000ade1c349a30792fb51a6ae18d336da187d94f3d004fb056d5f6d2d2b9f8","src/fast/damage/frame/proof/backoff.rs":"a22dab368be28d7b70882b4e9d861bce3b00f7565742d26d2f3e52796fde3415","src/fast/damage/frame/proof/policy.rs":"ebc2184580583c64bac0b62cf6f149d94e5ddb36ecbd1eca2d2796ffafacde41","src/fast/damage/log.rs":"9c33f239e497a5ca2ec61be4c40a8820b536b4f939a22088cd5d23b750025b02","src/fast/damage/plan/cache.rs":"43163b98cc29d9c35e9fbec3219bdda6469ac192729473238bc2024492d79eb0","src/fast/damage/plan/fixed.rs":"5f189e908432422ba09f795140cd4855e90b75b6795a3429bd63b5184ac77753","src/fast/damage/diagnosis.rs":"50db2b0b94448179d8cb5e4fc65036415711d6f328507abf72b9d01e3f458bda","src/fast/damage/timing.rs":"a22084c08d33ed6661df1916c08bfb2b2c58c03e1903b753abd1469ee1cdc5e6","src/fast/damage/order_probe.rs":"423801b491befc95ebd6fb5481be25845581fa12e91ece8cadb31460001d198b","src/fast/damage/plan/hover_order.rs":"9552ea26cd6564e6a8f393218faf26c8c07b5570286cf3af9ecb9330412885b5","src/fast/damage/view_sizes.rs":"7b8ec92918f419ea2737a2df62f99e5c8ab62cffd1d82c1c248d3842a6787df5","src/fast/damage/plan/views.rs":"07a8c5cd03d84ba496d6c69e26968adb94a26e53ee2eea15ecd2774b252cd5ce","src/fast/damage/allocation_probe.rs":"ac8e8387009b4bf887e051a9a2c595cc7ef0de501068a6d41d0cbdb65aa54afa","src/fast/damage/ring.rs":"73a2157eca1c5981844b4cf86fffba619a08038f24d4e4df93045b77b5e9867d","src/fast/damage/plan/declared.rs":"b6959d869a4cd4d40f2b2b0caed1d66e8e45e9b712503b3778c1ed13a4d63762","src/fast/damage/area.rs":"911f9e7efe65e68863801d7ea95b0d78e7e7fa18095b3b970ea650e0f1740a50","src/fast/damage/copy_gpu.rs":"c2fa06968e77ac3dfd4fda9b528f203af8b3f717cfb3df0e4f12b634ec719f0b","src/fast/damage/fs_trace.rs":"4243d918cffb77f1157c6ae349d88ab503262e137c65fab028a5629810204ca0","src/fast/damage/budget.rs":"05cb62c0dc6f61f0c8d4ce11a5449be6642159f1001e60758aa82daf53216321","src/fast/damage/frame/proof/scroll.rs":"7d06e76d02b4fd1cb53d35a4688e7fa19ef73bf82b926c81fcea0b2ef4ef7632","src/fast/damage/plan/scroll.rs":"2069938230ded9cd5eefdccf26b7373efd690ee4272a2475c3609fa9fd646db0","src/fast/damage/shift.rs":"db583b98202eb58627c407ba68df11d6547dd7b3ae4bf7aa2f7add626fa6e7a4","src/fast/damage/plan/scroll_declared.rs":"57c2f1a4020a34dbed260a05dad5117b250020856d31f038e0847d2f5476e1fc"},"package":"7d1934376409ef93257473cfd1cba16bbc825a3a3afc437410de73208cfd8364"}
+\ No newline at end of file
++{"files":{"Cargo.lock":"603d518bb73d00d2ff0fc288047f9442a54ab3418d99c1a8222f8900f2c5d414","Cargo.toml":"e5d4442c4a5dfd6c52edae85af5c7b69fc70e294bf133f79ccdcf65053344faa","Cargo.toml.orig":"a2dfd35c8202cab2acfcfd1c42433cbbe1ef6caa0499f5f6dce13924d91895d6","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","NOTICE":"c594f7da65e13f57a429bb105cf87c9a5294fc703d92b138d2faea9980013e7c","README.md":"118a9817d5a41aebb675e83da70d87d28930cdef6c6ec0cc8b19fd87a201cbe2","build.rs":"cc05fa1dd22c2115da3385c7ec9a0d06cdae73cf4eaad630b193ac06731c292a","src/dispatcher.rs":"21ec54613d48cd3c419f2f694f75460d1019491c2406a7ed4dfa3374c84824cf","src/display_link.rs":"827e40d6958521a55600a153fc886a80c34e90c2d91d86e4c77defd409d05eb3","src/fast/color_bitmap_fonts.rs":"1e670f525ba3a0ccd23940e01e1a0b88b37acdbc6404f75dcccf765a5f63c06a","src/fast/composition.rs":"8048314966a916aca42f7473bd09323dcb2bd4b619c65311275ee51554deeb3e","src/fast/damage/frame.rs":"ccd763b2b9f77f554878fabf96008b35fe1336f4ce29b382a77ee3baf7170045","src/fast/damage/frame/proof.rs":"8e7066472d139c317ab70b52113e942a68c12a0ae335e88aafd54b9886b40672","src/fast/damage/inputs.rs":"d668c0b7ec62ffcee2da53a6a8dc32089caf9c88de76ab38eb3249ec54591cc8","src/fast/damage/metrics.rs":"5626ac86a8b2734f56eff459570c08003a2aa60f5f215212efb08a12e86d131b","src/fast/damage/mod.rs":"d81b98f45537b368ba5b4df6081ee3b696a5dcf558f7b3b79530a44a6c1a9649","src/fast/damage/partial.rs":"129c3cfe0314931f927a1956bde1bfbc0352ef4d6a8459bdcc67ad251270e1e7","src/fast/damage/plan.rs":"3669fb2f3ac433789a4ea571ab9deb323cc9fa14dabb9a0df77be5b1135495dc","src/fast/damage/retained.rs":"5a5ff8ef4fad06a400c22b0d9ba3b5e86a28735ef3bc3d87dfd88c531f9dd769","src/fast/damage/shaders.rs":"3653e7da81a71aef4e1650001ce3dbee79403e2ab270c482d2471f6dabc83492","src/fast/damage/verify.rs":"cff84aa02ab18c2d7ca073c1a061447264d6c80701e86085a18826cb18d13208","src/fast/dynamic_textures.rs":"c45088caf11ab5c1d16f3f0ed2afbb83719d55122a536caf3841383ff7293541","src/fast/font_fallbacks.rs":"0857cdd0c25fa1ed7cff52f423692cc905f31a288ed7905a1fdefb29e611f711","src/fast/layers/composite.rs":"f7b48577abe3d0c503fc9b294f5ce1fa980812b6a3fa164052cd6e2921e74242","src/fast/layers/mod.rs":"ea50d20f8f51a8e7e4c39ef4d5859faa74d5f66ef56d73f92113261c543c9509","src/fast/layers/raster.rs":"73624582017003289a7f20b0dc8d0f11ac3a1c748db3fb4fddc02c85a9a8ab48","src/fast/layers/tests.rs":"19253d11c3ed809e96919d6af4e2bf6e1710ffae67ce641a9f8cccdf18f13249","src/fast/layers/tile_cache.rs":"66f539be39587a9b7f61fe976945dde5d2b0958535c0e9b15ad90c5ae9b20c1c","src/fast/mod.rs":"7e4f88d3f76b86eda9358cfa19b24baa9c5855492ecaaa4cc60125e626282088","src/fast/paths.rs":"6784c1abdcbc2fb929173bbc7130bde61a07df044d1638757e3e96ddf3be9e8d","src/fast/release_gpui/src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/fast/release_gpui/src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/fast/release_gpui/src/platform.rs":"870554ea44a3933ccc257691740252b3cfcbef0452f5690c7e398da0e2b8173d","src/fast/release_gpui/src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/fast/release_gpui/src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/fast/release_gpui/src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/fast/release_gpui/src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/fast/release_gpui/src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/fast/release_gpui/src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/fast/release_gpui/src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/fast/release_gpui/src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/fast/release_gpui/src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/fast/release_gpui/src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/fast/release_gpui/src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/fast/release_gpui/src/platform/test/window.rs":"0a9e1c0a0ce8885e64439bfda766a5c39fed5f2fffae3781e56104031ee4012e","src/fast/release_gpui/src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/fast/release_gpui/src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/fast/release_gpui/src/scene.rs":"a0c39f4a306c103c559b444ced54df6039362c8d0af2af0f8b380661e7971fbd","src/fast/release_gpui/src/window.rs":"cb34d06d7ad329aa59bbc64396f25b0777b9b0b1e26084afe4f2159ff87f862f","src/fast/release_gpui/src/window/a11y.rs":"2a049d83c2c71bab12c51e147c9552707b39360eec08cb24fc7a1daa7eb954e6","src/fast/release_gpui/src/window/a11y/debug.rs":"9de446535b8d49f5f674690cfb0f80da751036e51231f351426ba53460598916","src/fast/release_gpui/src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164","src/fast/rounded_clip.rs":"5d877b4e4a5079ee686483069eccf3cdcc3b6b30654632433ce1609c82c8809a","src/fast/rounded_clip_shader.rs":"e48e86dee268738339c89589279be7fcf9a44d8ad62c43a56c6cf5d722e216b1","src/fast/text_system.rs":"98fd94a56c558e95d777501066cc61fd8f8ab80e1bc1de752d43c0a3b7f2c493","src/gpui_apple.rs":"beea50f2affe50fa7d3fa0df4603e3e1c7e7fdb781ebc5dbb8eca7eb3a1167d5","src/keychain.rs":"636ce5b08fe6e939dfef73fafc3be719b21b35da356a7d7053afe4dbf4d6f71c","src/metal_atlas.rs":"cff0ce93f0cb0069abfda1037cbd9e674b30ea7365e9a3eb297e76d316c5f782","src/metal_renderer.rs":"5da8ee6be1bab083fde09f5d15a2c71dd60b3db868ec727c7b0b5d1b340cc417","src/open_type.rs":"7eb18da02690f18b0f6e0001f9f5ee9a6cac0b26912912bb3f9724dc1963aa8e","src/process_info.rs":"533288f7707bfeaeea53f753d25c7af676235ebff57910bb79331f68492be139","src/shaders.metal":"69cc463a3c2289b7cb503926e3905a728d791924aa6f0e304a52200a484ed25b","src/text_system.rs":"2145eac56f6f72dcb7a0716fcbdcac8a3520a7e10793528e733cb12043d0d04c","src/fast/presented.rs":"5d7e1ed6cb2c587e68b8524ea674b8a4c81b62ec4433bc355d27f54e0c059b09","src/fast/latency.rs":"45ed9236950b1c067f01ef254927ac0f89ae1f6585aa8201bcde34f9a9cfc479","src/fast/immediate_present.rs":"12fd20c563b378f37858cd96c52b102c200e7d44da46e6c5f98bb98dd70b0ba1","src/fast/present_order.rs":"b6e28a0ffa19bc41ba3d3e636e3a89d22c67e6b77e80d94288c36f835e8bb43d","src/fast/frame_pacing.rs":"20932cc8dc3262c9ed97bcbd9f81958f3c165a83fbb7459f9e666ad1dbac1f35","src/fast/late_drawable.rs":"a902f2d5924f823487dfd9d2ab4f032dd938ccec0dc83a5575da438c5f384e5b","src/fast/input_gpu_metrics.rs":"a4cf2825c8a5d2c6a1802a23dcc4d723af38b7b49b07468e13f546439bbe792b","src/fast/damage/cpu.rs":"c82029c6f8c2b127f2dc1c8fb6aa030a284d52299e0a54f6df1cfb50c4656d2e","src/fast/damage/encode.rs":"7cc84182fd36b8078406d4e0f5100b4ed081c43cf037ecbd654c8fd6f1cd1fb8","src/fast/damage/frame/backoff.rs":"85000ade1c349a30792fb51a6ae18d336da187d94f3d004fb056d5f6d2d2b9f8","src/fast/damage/frame/proof/backoff.rs":"a22dab368be28d7b70882b4e9d861bce3b00f7565742d26d2f3e52796fde3415","src/fast/damage/frame/proof/policy.rs":"ebc2184580583c64bac0b62cf6f149d94e5ddb36ecbd1eca2d2796ffafacde41","src/fast/damage/log.rs":"9c33f239e497a5ca2ec61be4c40a8820b536b4f939a22088cd5d23b750025b02","src/fast/damage/plan/cache.rs":"43163b98cc29d9c35e9fbec3219bdda6469ac192729473238bc2024492d79eb0","src/fast/damage/plan/fixed.rs":"5f189e908432422ba09f795140cd4855e90b75b6795a3429bd63b5184ac77753","src/fast/damage/diagnosis.rs":"50db2b0b94448179d8cb5e4fc65036415711d6f328507abf72b9d01e3f458bda","src/fast/damage/timing.rs":"a22084c08d33ed6661df1916c08bfb2b2c58c03e1903b753abd1469ee1cdc5e6","src/fast/damage/order_probe.rs":"423801b491befc95ebd6fb5481be25845581fa12e91ece8cadb31460001d198b","src/fast/damage/plan/hover_order.rs":"9552ea26cd6564e6a8f393218faf26c8c07b5570286cf3af9ecb9330412885b5","src/fast/damage/view_sizes.rs":"7b8ec92918f419ea2737a2df62f99e5c8ab62cffd1d82c1c248d3842a6787df5","src/fast/damage/plan/views.rs":"07a8c5cd03d84ba496d6c69e26968adb94a26e53ee2eea15ecd2774b252cd5ce","src/fast/damage/allocation_probe.rs":"ac8e8387009b4bf887e051a9a2c595cc7ef0de501068a6d41d0cbdb65aa54afa","src/fast/damage/ring.rs":"73a2157eca1c5981844b4cf86fffba619a08038f24d4e4df93045b77b5e9867d","src/fast/damage/plan/declared.rs":"b6959d869a4cd4d40f2b2b0caed1d66e8e45e9b712503b3778c1ed13a4d63762","src/fast/damage/area.rs":"911f9e7efe65e68863801d7ea95b0d78e7e7fa18095b3b970ea650e0f1740a50","src/fast/damage/copy_gpu.rs":"c2fa06968e77ac3dfd4fda9b528f203af8b3f717cfb3df0e4f12b634ec719f0b","src/fast/damage/fs_trace.rs":"4243d918cffb77f1157c6ae349d88ab503262e137c65fab028a5629810204ca0","src/fast/damage/budget.rs":"05cb62c0dc6f61f0c8d4ce11a5449be6642159f1001e60758aa82daf53216321","src/fast/damage/frame/proof/scroll.rs":"7d06e76d02b4fd1cb53d35a4688e7fa19ef73bf82b926c81fcea0b2ef4ef7632","src/fast/damage/plan/scroll.rs":"2069938230ded9cd5eefdccf26b7373efd690ee4272a2475c3609fa9fd646db0","src/fast/damage/shift.rs":"db583b98202eb58627c407ba68df11d6547dd7b3ae4bf7aa2f7add626fa6e7a4","src/fast/damage/plan/scroll_declared.rs":"57c2f1a4020a34dbed260a05dad5117b250020856d31f038e0847d2f5476e1fc"},"package":"7d1934376409ef93257473cfd1cba16bbc825a3a3afc437410de73208cfd8364"}
+\ No newline at end of file
+--- a/crates/rustui-gpui-fast-apple/src/display_link.rs
++++ b/crates/rustui-gpui-fast-apple/src/display_link.rs
+@@ -107,3 +107,11 @@
+         self.link.invalidate();
+     }
+ }
++
++/// Transfer the predicted presentation edge to the scheduler's monotonic clock.
++pub fn observe_refresh_target(window: gpui::WindowId, update: &CAMetalDisplayLinkUpdate) {
++    if let Some(generation) = gpui::fast_refresh_slot_generation(window) {
++        let target: f64 = unsafe { msg_send![update, targetPresentationTimestamp] };
++        crate::fast::presented::observe_phase(window, generation, target);
++    }
++}
+--- a/crates/rustui-gpui-fast-apple/src/fast/presented.rs
++++ b/crates/rustui-gpui-fast-apple/src/fast/presented.rs
+@@ -9,6 +9,10 @@
+ #[link(name = "QuartzCore", kind = "framework")]
+ unsafe extern "C-unwind" {
+     fn CACurrentMediaTime() -> f64;
++}
++pub(crate) fn observe_phase(window: gpui::WindowId, generation: u64, target: f64) {
++    // SAFETY: QuartzCore's host clock has no preconditions.
++    gpui::fast_refresh_slot_observe(window, generation, target, unsafe { CACurrentMediaTime() });
+ }
+ pub(crate) fn observe(drawable: &ProtocolObject<dyn CAMetalDrawable>) {
+     let Some(tag) = gpui::fast_present_tag() else {
+--- a/crates/rustui-gpui-fast-apple/src/fast/present_order.rs
++++ b/crates/rustui-gpui-fast-apple/src/fast/present_order.rs
+@@ -88,9 +88,17 @@
+             s.tickets.insert(id, (key, ticket));
+             id
+         };
++        let phase = gpui::fast_refresh_slot_generation(window)
++            .filter(|_| objc2_quartz_core::CAMetalDrawable::layer(d).displaySyncEnabled());
+         let live = live.clone();
+         let block = RcBlock::new(
+-            move |_: NonNull<ProtocolObject<dyn objc2_metal::MTLDrawable>>| {
++            move |drawable: NonNull<ProtocolObject<dyn objc2_metal::MTLDrawable>>| {
++                if let Some(generation) = phase {
++                    // A synchronized drawable supplies the actual display edge while
++                    // immediate rendering has temporarily detached the Metal link.
++                    let shown: f64 = unsafe { objc2::msg_send![drawable.as_ref(), presentedTime] };
++                    crate::fast::presented::observe_phase(window, generation, shown);
++                }
+                 let wake = {
+                     let mut s = live.lock().unwrap();
+                     if s.tickets.get(&id).is_some_and(|v| v.0 == key) {
+--- a/crates/rustui-gpui-fast-apple/.cargo-checksum.json
++++ b/crates/rustui-gpui-fast-apple/.cargo-checksum.json
+@@ -1 +1 @@
+-{"files":{"Cargo.lock":"603d518bb73d00d2ff0fc288047f9442a54ab3418d99c1a8222f8900f2c5d414","Cargo.toml":"e5d4442c4a5dfd6c52edae85af5c7b69fc70e294bf133f79ccdcf65053344faa","Cargo.toml.orig":"a2dfd35c8202cab2acfcfd1c42433cbbe1ef6caa0499f5f6dce13924d91895d6","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","NOTICE":"c594f7da65e13f57a429bb105cf87c9a5294fc703d92b138d2faea9980013e7c","README.md":"118a9817d5a41aebb675e83da70d87d28930cdef6c6ec0cc8b19fd87a201cbe2","build.rs":"cc05fa1dd22c2115da3385c7ec9a0d06cdae73cf4eaad630b193ac06731c292a","src/dispatcher.rs":"21ec54613d48cd3c419f2f694f75460d1019491c2406a7ed4dfa3374c84824cf","src/display_link.rs":"10d4565c5a49620ab2b80ec3210d1ff13c452b3843e4157be3aeff5f29b73259","src/fast/color_bitmap_fonts.rs":"1e670f525ba3a0ccd23940e01e1a0b88b37acdbc6404f75dcccf765a5f63c06a","src/fast/composition.rs":"8048314966a916aca42f7473bd09323dcb2bd4b619c65311275ee51554deeb3e","src/fast/damage/frame.rs":"ccd763b2b9f77f554878fabf96008b35fe1336f4ce29b382a77ee3baf7170045","src/fast/damage/frame/proof.rs":"8e7066472d139c317ab70b52113e942a68c12a0ae335e88aafd54b9886b40672","src/fast/damage/inputs.rs":"d668c0b7ec62ffcee2da53a6a8dc32089caf9c88de76ab38eb3249ec54591cc8","src/fast/damage/metrics.rs":"5626ac86a8b2734f56eff459570c08003a2aa60f5f215212efb08a12e86d131b","src/fast/damage/mod.rs":"d81b98f45537b368ba5b4df6081ee3b696a5dcf558f7b3b79530a44a6c1a9649","src/fast/damage/partial.rs":"129c3cfe0314931f927a1956bde1bfbc0352ef4d6a8459bdcc67ad251270e1e7","src/fast/damage/plan.rs":"3669fb2f3ac433789a4ea571ab9deb323cc9fa14dabb9a0df77be5b1135495dc","src/fast/damage/retained.rs":"5a5ff8ef4fad06a400c22b0d9ba3b5e86a28735ef3bc3d87dfd88c531f9dd769","src/fast/damage/shaders.rs":"3653e7da81a71aef4e1650001ce3dbee79403e2ab270c482d2471f6dabc83492","src/fast/damage/verify.rs":"cff84aa02ab18c2d7ca073c1a061447264d6c80701e86085a18826cb18d13208","src/fast/dynamic_textures.rs":"c45088caf11ab5c1d16f3f0ed2afbb83719d55122a536caf3841383ff7293541","src/fast/font_fallbacks.rs":"0857cdd0c25fa1ed7cff52f423692cc905f31a288ed7905a1fdefb29e611f711","src/fast/layers/composite.rs":"f7b48577abe3d0c503fc9b294f5ce1fa980812b6a3fa164052cd6e2921e74242","src/fast/layers/mod.rs":"ea50d20f8f51a8e7e4c39ef4d5859faa74d5f66ef56d73f92113261c543c9509","src/fast/layers/raster.rs":"73624582017003289a7f20b0dc8d0f11ac3a1c748db3fb4fddc02c85a9a8ab48","src/fast/layers/tests.rs":"19253d11c3ed809e96919d6af4e2bf6e1710ffae67ce641a9f8cccdf18f13249","src/fast/layers/tile_cache.rs":"66f539be39587a9b7f61fe976945dde5d2b0958535c0e9b15ad90c5ae9b20c1c","src/fast/mod.rs":"7e4f88d3f76b86eda9358cfa19b24baa9c5855492ecaaa4cc60125e626282088","src/fast/paths.rs":"6784c1abdcbc2fb929173bbc7130bde61a07df044d1638757e3e96ddf3be9e8d","src/fast/release_gpui/src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/fast/release_gpui/src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/fast/release_gpui/src/platform.rs":"870554ea44a3933ccc257691740252b3cfcbef0452f5690c7e398da0e2b8173d","src/fast/release_gpui/src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/fast/release_gpui/src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/fast/release_gpui/src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/fast/release_gpui/src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/fast/release_gpui/src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/fast/release_gpui/src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/fast/release_gpui/src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/fast/release_gpui/src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/fast/release_gpui/src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/fast/release_gpui/src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/fast/release_gpui/src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/fast/release_gpui/src/platform/test/window.rs":"0a9e1c0a0ce8885e64439bfda766a5c39fed5f2fffae3781e56104031ee4012e","src/fast/release_gpui/src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/fast/release_gpui/src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/fast/release_gpui/src/scene.rs":"a0c39f4a306c103c559b444ced54df6039362c8d0af2af0f8b380661e7971fbd","src/fast/release_gpui/src/window.rs":"cb34d06d7ad329aa59bbc64396f25b0777b9b0b1e26084afe4f2159ff87f862f","src/fast/release_gpui/src/window/a11y.rs":"2a049d83c2c71bab12c51e147c9552707b39360eec08cb24fc7a1daa7eb954e6","src/fast/release_gpui/src/window/a11y/debug.rs":"9de446535b8d49f5f674690cfb0f80da751036e51231f351426ba53460598916","src/fast/release_gpui/src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164","src/fast/rounded_clip.rs":"5d877b4e4a5079ee686483069eccf3cdcc3b6b30654632433ce1609c82c8809a","src/fast/rounded_clip_shader.rs":"e48e86dee268738339c89589279be7fcf9a44d8ad62c43a56c6cf5d722e216b1","src/fast/text_system.rs":"98fd94a56c558e95d777501066cc61fd8f8ab80e1bc1de752d43c0a3b7f2c493","src/gpui_apple.rs":"beea50f2affe50fa7d3fa0df4603e3e1c7e7fdb781ebc5dbb8eca7eb3a1167d5","src/keychain.rs":"636ce5b08fe6e939dfef73fafc3be719b21b35da356a7d7053afe4dbf4d6f71c","src/metal_atlas.rs":"cff0ce93f0cb0069abfda1037cbd9e674b30ea7365e9a3eb297e76d316c5f782","src/metal_renderer.rs":"5da8ee6be1bab083fde09f5d15a2c71dd60b3db868ec727c7b0b5d1b340cc417","src/open_type.rs":"7eb18da02690f18b0f6e0001f9f5ee9a6cac0b26912912bb3f9724dc1963aa8e","src/process_info.rs":"533288f7707bfeaeea53f753d25c7af676235ebff57910bb79331f68492be139","src/shaders.metal":"69cc463a3c2289b7cb503926e3905a728d791924aa6f0e304a52200a484ed25b","src/text_system.rs":"2145eac56f6f72dcb7a0716fcbdcac8a3520a7e10793528e733cb12043d0d04c","src/fast/presented.rs":"775fc71fc011bc737f250cec2d6885e5f5453369b473c889b3adc2840a482418","src/fast/latency.rs":"45ed9236950b1c067f01ef254927ac0f89ae1f6585aa8201bcde34f9a9cfc479","src/fast/immediate_present.rs":"12fd20c563b378f37858cd96c52b102c200e7d44da46e6c5f98bb98dd70b0ba1","src/fast/present_order.rs":"76bdde45888585afd1fa4677fcf3df688343a7f5a70ce709a7e4421b4d5ffa2b","src/fast/frame_pacing.rs":"20932cc8dc3262c9ed97bcbd9f81958f3c165a83fbb7459f9e666ad1dbac1f35","src/fast/late_drawable.rs":"a902f2d5924f823487dfd9d2ab4f032dd938ccec0dc83a5575da438c5f384e5b","src/fast/input_gpu_metrics.rs":"a4cf2825c8a5d2c6a1802a23dcc4d723af38b7b49b07468e13f546439bbe792b","src/fast/damage/cpu.rs":"c82029c6f8c2b127f2dc1c8fb6aa030a284d52299e0a54f6df1cfb50c4656d2e","src/fast/damage/encode.rs":"7cc84182fd36b8078406d4e0f5100b4ed081c43cf037ecbd654c8fd6f1cd1fb8","src/fast/damage/frame/backoff.rs":"85000ade1c349a30792fb51a6ae18d336da187d94f3d004fb056d5f6d2d2b9f8","src/fast/damage/frame/proof/backoff.rs":"a22dab368be28d7b70882b4e9d861bce3b00f7565742d26d2f3e52796fde3415","src/fast/damage/frame/proof/policy.rs":"ebc2184580583c64bac0b62cf6f149d94e5ddb36ecbd1eca2d2796ffafacde41","src/fast/damage/log.rs":"9c33f239e497a5ca2ec61be4c40a8820b536b4f939a22088cd5d23b750025b02","src/fast/damage/plan/cache.rs":"43163b98cc29d9c35e9fbec3219bdda6469ac192729473238bc2024492d79eb0","src/fast/damage/plan/fixed.rs":"5f189e908432422ba09f795140cd4855e90b75b6795a3429bd63b5184ac77753","src/fast/damage/diagnosis.rs":"50db2b0b94448179d8cb5e4fc65036415711d6f328507abf72b9d01e3f458bda","src/fast/damage/timing.rs":"a22084c08d33ed6661df1916c08bfb2b2c58c03e1903b753abd1469ee1cdc5e6","src/fast/damage/order_probe.rs":"423801b491befc95ebd6fb5481be25845581fa12e91ece8cadb31460001d198b","src/fast/damage/plan/hover_order.rs":"9552ea26cd6564e6a8f393218faf26c8c07b5570286cf3af9ecb9330412885b5","src/fast/damage/view_sizes.rs":"7b8ec92918f419ea2737a2df62f99e5c8ab62cffd1d82c1c248d3842a6787df5","src/fast/damage/plan/views.rs":"07a8c5cd03d84ba496d6c69e26968adb94a26e53ee2eea15ecd2774b252cd5ce","src/fast/damage/allocation_probe.rs":"ac8e8387009b4bf887e051a9a2c595cc7ef0de501068a6d41d0cbdb65aa54afa","src/fast/damage/ring.rs":"73a2157eca1c5981844b4cf86fffba619a08038f24d4e4df93045b77b5e9867d","src/fast/damage/plan/declared.rs":"b6959d869a4cd4d40f2b2b0caed1d66e8e45e9b712503b3778c1ed13a4d63762","src/fast/damage/area.rs":"911f9e7efe65e68863801d7ea95b0d78e7e7fa18095b3b970ea650e0f1740a50","src/fast/damage/copy_gpu.rs":"c2fa06968e77ac3dfd4fda9b528f203af8b3f717cfb3df0e4f12b634ec719f0b","src/fast/damage/fs_trace.rs":"4243d918cffb77f1157c6ae349d88ab503262e137c65fab028a5629810204ca0","src/fast/damage/budget.rs":"05cb62c0dc6f61f0c8d4ce11a5449be6642159f1001e60758aa82daf53216321","src/fast/damage/frame/proof/scroll.rs":"7d06e76d02b4fd1cb53d35a4688e7fa19ef73bf82b926c81fcea0b2ef4ef7632","src/fast/damage/plan/scroll.rs":"2069938230ded9cd5eefdccf26b7373efd690ee4272a2475c3609fa9fd646db0","src/fast/damage/shift.rs":"db583b98202eb58627c407ba68df11d6547dd7b3ae4bf7aa2f7add626fa6e7a4","src/fast/damage/plan/scroll_declared.rs":"57c2f1a4020a34dbed260a05dad5117b250020856d31f038e0847d2f5476e1fc"},"package":"7d1934376409ef93257473cfd1cba16bbc825a3a3afc437410de73208cfd8364"}
+\ No newline at end of file
++{"files":{"Cargo.lock":"603d518bb73d00d2ff0fc288047f9442a54ab3418d99c1a8222f8900f2c5d414","Cargo.toml":"e5d4442c4a5dfd6c52edae85af5c7b69fc70e294bf133f79ccdcf65053344faa","Cargo.toml.orig":"a2dfd35c8202cab2acfcfd1c42433cbbe1ef6caa0499f5f6dce13924d91895d6","LICENSE":"5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4","NOTICE":"c594f7da65e13f57a429bb105cf87c9a5294fc703d92b138d2faea9980013e7c","README.md":"118a9817d5a41aebb675e83da70d87d28930cdef6c6ec0cc8b19fd87a201cbe2","build.rs":"cc05fa1dd22c2115da3385c7ec9a0d06cdae73cf4eaad630b193ac06731c292a","src/dispatcher.rs":"21ec54613d48cd3c419f2f694f75460d1019491c2406a7ed4dfa3374c84824cf","src/display_link.rs":"827e40d6958521a55600a153fc886a80c34e90c2d91d86e4c77defd409d05eb3","src/fast/color_bitmap_fonts.rs":"1e670f525ba3a0ccd23940e01e1a0b88b37acdbc6404f75dcccf765a5f63c06a","src/fast/composition.rs":"8048314966a916aca42f7473bd09323dcb2bd4b619c65311275ee51554deeb3e","src/fast/damage/frame.rs":"ccd763b2b9f77f554878fabf96008b35fe1336f4ce29b382a77ee3baf7170045","src/fast/damage/frame/proof.rs":"8e7066472d139c317ab70b52113e942a68c12a0ae335e88aafd54b9886b40672","src/fast/damage/inputs.rs":"d668c0b7ec62ffcee2da53a6a8dc32089caf9c88de76ab38eb3249ec54591cc8","src/fast/damage/metrics.rs":"5626ac86a8b2734f56eff459570c08003a2aa60f5f215212efb08a12e86d131b","src/fast/damage/mod.rs":"d81b98f45537b368ba5b4df6081ee3b696a5dcf558f7b3b79530a44a6c1a9649","src/fast/damage/partial.rs":"129c3cfe0314931f927a1956bde1bfbc0352ef4d6a8459bdcc67ad251270e1e7","src/fast/damage/plan.rs":"3669fb2f3ac433789a4ea571ab9deb323cc9fa14dabb9a0df77be5b1135495dc","src/fast/damage/retained.rs":"5a5ff8ef4fad06a400c22b0d9ba3b5e86a28735ef3bc3d87dfd88c531f9dd769","src/fast/damage/shaders.rs":"3653e7da81a71aef4e1650001ce3dbee79403e2ab270c482d2471f6dabc83492","src/fast/damage/verify.rs":"cff84aa02ab18c2d7ca073c1a061447264d6c80701e86085a18826cb18d13208","src/fast/dynamic_textures.rs":"c45088caf11ab5c1d16f3f0ed2afbb83719d55122a536caf3841383ff7293541","src/fast/font_fallbacks.rs":"0857cdd0c25fa1ed7cff52f423692cc905f31a288ed7905a1fdefb29e611f711","src/fast/layers/composite.rs":"f7b48577abe3d0c503fc9b294f5ce1fa980812b6a3fa164052cd6e2921e74242","src/fast/layers/mod.rs":"ea50d20f8f51a8e7e4c39ef4d5859faa74d5f66ef56d73f92113261c543c9509","src/fast/layers/raster.rs":"73624582017003289a7f20b0dc8d0f11ac3a1c748db3fb4fddc02c85a9a8ab48","src/fast/layers/tests.rs":"19253d11c3ed809e96919d6af4e2bf6e1710ffae67ce641a9f8cccdf18f13249","src/fast/layers/tile_cache.rs":"66f539be39587a9b7f61fe976945dde5d2b0958535c0e9b15ad90c5ae9b20c1c","src/fast/mod.rs":"7e4f88d3f76b86eda9358cfa19b24baa9c5855492ecaaa4cc60125e626282088","src/fast/paths.rs":"6784c1abdcbc2fb929173bbc7130bde61a07df044d1638757e3e96ddf3be9e8d","src/fast/release_gpui/src/color.rs":"4292aa1a2bbc56b653aaef0702726325f8efb93f16226320519e257c3ba8a839","src/fast/release_gpui/src/geometry.rs":"965ae8f6c1d4bd2e7dcb43e253a99dd4363252b1ef6dc19c3031ea50c5192408","src/fast/release_gpui/src/platform.rs":"870554ea44a3933ccc257691740252b3cfcbef0452f5690c7e398da0e2b8173d","src/fast/release_gpui/src/platform/app_menu.rs":"c751e70bf50cf2366dad9d6b2a66fc3a8e9cd1547128173dbfc59520feb454cc","src/fast/release_gpui/src/platform/keyboard.rs":"8de8d585f4238204fd14113abded703afa6bb0a532dacabdf400df8249390376","src/fast/release_gpui/src/platform/keystroke.rs":"a322d71bb2b3ae6c388b7c53a34ff490b146780030361e9cdc9d5cf482148cac","src/fast/release_gpui/src/platform/layer_shell.rs":"cdb4822c6589461045f09829640da3961e957d782c8e4763050b65701c90d305","src/fast/release_gpui/src/platform/platform_info.rs":"a01680ee1653b499c36ce5a49ce2a1d4377a380aa15d571ff8b36ec2181a96f0","src/fast/release_gpui/src/platform/popup.rs":"18a8aa2aaf3739c71d34233e7b2dabb4e902e5e27f9e1dcb362acd110478bb1a","src/fast/release_gpui/src/platform/scap_screen_capture.rs":"b6492678395e5a9a3335fd6babaa60192dc5b971efd32f896e33fb8fbbd7e484","src/fast/release_gpui/src/platform/test.rs":"52861874bfdd1433728d61bd7be3a40b1f8c27aae4e4cc9d31b311ef13bda994","src/fast/release_gpui/src/platform/test/dispatcher.rs":"dea03a78a0c64d486f2c5b7bc669ba281638a0f8ee53316a52993a0e5b5cabd0","src/fast/release_gpui/src/platform/test/display.rs":"f026713ec76569ea1402b6d1d4996636530d4f592245a0c97ac795d112f8debf","src/fast/release_gpui/src/platform/test/platform.rs":"d41c52191f15d6a573daa1a1086084028d397cf3269a437e09509c1ee39b7911","src/fast/release_gpui/src/platform/test/window.rs":"0a9e1c0a0ce8885e64439bfda766a5c39fed5f2fffae3781e56104031ee4012e","src/fast/release_gpui/src/platform/threaded_dispatcher.rs":"aff57da6e74ddb0dbdb57f2c58b08236c1b78a4971e0c6d2f095f0746096f09c","src/fast/release_gpui/src/platform/visual_test.rs":"93d2a650c42546b469916ac8f5c6727da04522de58f5da1c44e6c3dd1506227f","src/fast/release_gpui/src/scene.rs":"a0c39f4a306c103c559b444ced54df6039362c8d0af2af0f8b380661e7971fbd","src/fast/release_gpui/src/window.rs":"cb34d06d7ad329aa59bbc64396f25b0777b9b0b1e26084afe4f2159ff87f862f","src/fast/release_gpui/src/window/a11y.rs":"2a049d83c2c71bab12c51e147c9552707b39360eec08cb24fc7a1daa7eb954e6","src/fast/release_gpui/src/window/a11y/debug.rs":"9de446535b8d49f5f674690cfb0f80da751036e51231f351426ba53460598916","src/fast/release_gpui/src/window/prompts.rs":"0d58ec14e8139af53b50f4ad67690f01959ed59ffafc4adb2cf522f3f6197164","src/fast/rounded_clip.rs":"5d877b4e4a5079ee686483069eccf3cdcc3b6b30654632433ce1609c82c8809a","src/fast/rounded_clip_shader.rs":"e48e86dee268738339c89589279be7fcf9a44d8ad62c43a56c6cf5d722e216b1","src/fast/text_system.rs":"98fd94a56c558e95d777501066cc61fd8f8ab80e1bc1de752d43c0a3b7f2c493","src/gpui_apple.rs":"beea50f2affe50fa7d3fa0df4603e3e1c7e7fdb781ebc5dbb8eca7eb3a1167d5","src/keychain.rs":"636ce5b08fe6e939dfef73fafc3be719b21b35da356a7d7053afe4dbf4d6f71c","src/metal_atlas.rs":"cff0ce93f0cb0069abfda1037cbd9e674b30ea7365e9a3eb297e76d316c5f782","src/metal_renderer.rs":"5da8ee6be1bab083fde09f5d15a2c71dd60b3db868ec727c7b0b5d1b340cc417","src/open_type.rs":"7eb18da02690f18b0f6e0001f9f5ee9a6cac0b26912912bb3f9724dc1963aa8e","src/process_info.rs":"533288f7707bfeaeea53f753d25c7af676235ebff57910bb79331f68492be139","src/shaders.metal":"69cc463a3c2289b7cb503926e3905a728d791924aa6f0e304a52200a484ed25b","src/text_system.rs":"2145eac56f6f72dcb7a0716fcbdcac8a3520a7e10793528e733cb12043d0d04c","src/fast/presented.rs":"5d7e1ed6cb2c587e68b8524ea674b8a4c81b62ec4433bc355d27f54e0c059b09","src/fast/latency.rs":"45ed9236950b1c067f01ef254927ac0f89ae1f6585aa8201bcde34f9a9cfc479","src/fast/immediate_present.rs":"12fd20c563b378f37858cd96c52b102c200e7d44da46e6c5f98bb98dd70b0ba1","src/fast/present_order.rs":"b6e28a0ffa19bc41ba3d3e636e3a89d22c67e6b77e80d94288c36f835e8bb43d","src/fast/frame_pacing.rs":"20932cc8dc3262c9ed97bcbd9f81958f3c165a83fbb7459f9e666ad1dbac1f35","src/fast/late_drawable.rs":"a902f2d5924f823487dfd9d2ab4f032dd938ccec0dc83a5575da438c5f384e5b","src/fast/input_gpu_metrics.rs":"a4cf2825c8a5d2c6a1802a23dcc4d723af38b7b49b07468e13f546439bbe792b","src/fast/damage/cpu.rs":"c82029c6f8c2b127f2dc1c8fb6aa030a284d52299e0a54f6df1cfb50c4656d2e","src/fast/damage/encode.rs":"7cc84182fd36b8078406d4e0f5100b4ed081c43cf037ecbd654c8fd6f1cd1fb8","src/fast/damage/frame/backoff.rs":"85000ade1c349a30792fb51a6ae18d336da187d94f3d004fb056d5f6d2d2b9f8","src/fast/damage/frame/proof/backoff.rs":"a22dab368be28d7b70882b4e9d861bce3b00f7565742d26d2f3e52796fde3415","src/fast/damage/frame/proof/policy.rs":"ebc2184580583c64bac0b62cf6f149d94e5ddb36ecbd1eca2d2796ffafacde41","src/fast/damage/log.rs":"9c33f239e497a5ca2ec61be4c40a8820b536b4f939a22088cd5d23b750025b02","src/fast/damage/plan/cache.rs":"43163b98cc29d9c35e9fbec3219bdda6469ac192729473238bc2024492d79eb0","src/fast/damage/plan/fixed.rs":"5f189e908432422ba09f795140cd4855e90b75b6795a3429bd63b5184ac77753","src/fast/damage/diagnosis.rs":"50db2b0b94448179d8cb5e4fc65036415711d6f328507abf72b9d01e3f458bda","src/fast/damage/timing.rs":"a22084c08d33ed6661df1916c08bfb2b2c58c03e1903b753abd1469ee1cdc5e6","src/fast/damage/order_probe.rs":"423801b491befc95ebd6fb5481be25845581fa12e91ece8cadb31460001d198b","src/fast/damage/plan/hover_order.rs":"9552ea26cd6564e6a8f393218faf26c8c07b5570286cf3af9ecb9330412885b5","src/fast/damage/view_sizes.rs":"7b8ec92918f419ea2737a2df62f99e5c8ab62cffd1d82c1c248d3842a6787df5","src/fast/damage/plan/views.rs":"07a8c5cd03d84ba496d6c69e26968adb94a26e53ee2eea15ecd2774b252cd5ce","src/fast/damage/allocation_probe.rs":"ac8e8387009b4bf887e051a9a2c595cc7ef0de501068a6d41d0cbdb65aa54afa","src/fast/damage/ring.rs":"73a2157eca1c5981844b4cf86fffba619a08038f24d4e4df93045b77b5e9867d","src/fast/damage/plan/declared.rs":"b6959d869a4cd4d40f2b2b0caed1d66e8e45e9b712503b3778c1ed13a4d63762","src/fast/damage/area.rs":"911f9e7efe65e68863801d7ea95b0d78e7e7fa18095b3b970ea650e0f1740a50","src/fast/damage/copy_gpu.rs":"c2fa06968e77ac3dfd4fda9b528f203af8b3f717cfb3df0e4f12b634ec719f0b","src/fast/damage/fs_trace.rs":"4243d918cffb77f1157c6ae349d88ab503262e137c65fab028a5629810204ca0","src/fast/damage/budget.rs":"05cb62c0dc6f61f0c8d4ce11a5449be6642159f1001e60758aa82daf53216321","src/fast/damage/frame/proof/scroll.rs":"7d06e76d02b4fd1cb53d35a4688e7fa19ef73bf82b926c81fcea0b2ef4ef7632","src/fast/damage/plan/scroll.rs":"2069938230ded9cd5eefdccf26b7373efd690ee4272a2475c3609fa9fd646db0","src/fast/damage/shift.rs":"db583b98202eb58627c407ba68df11d6547dd7b3ae4bf7aa2f7add626fa6e7a4","src/fast/damage/plan/scroll_declared.rs":"57c2f1a4020a34dbed260a05dad5117b250020856d31f038e0847d2f5476e1fc"},"package":"7d1934376409ef93257473cfd1cba16bbc825a3a3afc437410de73208cfd8364"}
+\ No newline at end of file

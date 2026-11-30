@@ -88,9 +88,17 @@ impl OrderState {
             s.tickets.insert(id, (key, ticket));
             id
         };
+        let phase = gpui::fast_refresh_slot_generation(window)
+            .filter(|_| objc2_quartz_core::CAMetalDrawable::layer(d).displaySyncEnabled());
         let live = live.clone();
         let block = RcBlock::new(
-            move |_: NonNull<ProtocolObject<dyn objc2_metal::MTLDrawable>>| {
+            move |drawable: NonNull<ProtocolObject<dyn objc2_metal::MTLDrawable>>| {
+                if let Some(generation) = phase {
+                    // A synchronized drawable supplies the actual display edge while
+                    // immediate rendering has temporarily detached the Metal link.
+                    let shown: f64 = unsafe { objc2::msg_send![drawable.as_ref(), presentedTime] };
+                    crate::fast::presented::observe_phase(window, generation, shown);
+                }
                 let wake = {
                     let mut s = live.lock().unwrap();
                     if s.tickets.get(&id).is_some_and(|v| v.0 == key) {

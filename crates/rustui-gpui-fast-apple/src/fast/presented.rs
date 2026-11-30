@@ -10,6 +10,10 @@ use std::ptr::NonNull;
 unsafe extern "C-unwind" {
     fn CACurrentMediaTime() -> f64;
 }
+pub(crate) fn observe_phase(window: gpui::WindowId, generation: u64, target: f64) {
+    // SAFETY: QuartzCore's host clock has no preconditions.
+    gpui::fast_refresh_slot_observe(window, generation, target, unsafe { CACurrentMediaTime() });
+}
 pub(crate) fn observe(drawable: &ProtocolObject<dyn CAMetalDrawable>) {
     let Some(tag) = gpui::fast_present_tag() else {
         return;

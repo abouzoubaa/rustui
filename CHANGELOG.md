@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Report missed refreshes, displayed position steps and process costs per built frame for the drag and scroll benchmark.
+
+- Decide paired motion benchmarks on retired instructions per input, with cycles, energy and CPU time reported alongside.
+
+- Compare performance in interleaved 20-second blocks, with at least eight qualified pairs and a neutral identical-binary control.
+
+- Measure drag and scroll cadence on synchronized Metal drawables, with separate screen correctness captures.
+
+- Add an opt-in macOS experiment that coalesces motion at display refresh boundaries.
+
 - Add a realistic native typing workload and scene and screen checks for drag and scroll smoothness.
 
 - Add a Lab diagnostic for process CPU per edit, caret blink, drag move and displayed quad change.

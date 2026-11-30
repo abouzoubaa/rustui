@@ -12,7 +12,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"perf"))
 from relative_cpu import account, cpu_seconds
 from run_relative import (LoadError, arm_environment, configuration, experiment, load_rule,
-                          require_matching_config, summarize, verdict)
+                          require_matching_config, summarize, verdict, neutral_control)
 
 
 def sample(end=False):
@@ -33,6 +33,18 @@ class RelativePerf(unittest.TestCase):
         self.assertEqual((r["one_core_percent"],r["window_server_one_core_percent"],
                           r["kernel_task_one_core_percent"]), (40,10,5))
         self.assertEqual(r["top5"][0],(40,57,"/other"))
+
+    def test_twenty_second_block_uses_explicit_window(self):
+        a, b = sample(), sample(True)
+        for kind in ("kernel", "ps", "host"):
+            b[kind] = (a[kind][0] + 20, *b[kind][1:])
+        b["host"] = (b["host"][0], .001, [7200, 7200, 9600, 0])
+        with self.assertRaises(ValueError):
+            account(a, b, 42, 15, 20)
+        r = account(a, b, 42, 15, 20, minimum=19, expected_seconds=20)
+        self.assertEqual(r["elapsed_s"], 20)
+        with self.assertRaises(ValueError):
+            account(a, b, 42, 15, 19, minimum=19, expected_seconds=20)
 
     def test_missing_or_reused_required_pid(self):
         for pid in (42,624):
@@ -85,13 +97,21 @@ class RelativePerf(unittest.TestCase):
         self.assertEqual(verdict([-3]*5),"GAIN")
         self.assertEqual(verdict([3]*5),"NEUTRAL")
         self.assertEqual(verdict([3.01]*5),"REGRESSION")
-        load_rule(10,0)
-        for pair in [(10.001,10), (10,10.001), (11,11), (math.nan,1),(-1,0)]:
+        load_rule(25,30)
+        load_rule(30,25)
+        load_rule(30,30)
+        for pair in [(30.001,30), (30,30.001), (20,25.001), (25.001,20), (math.nan,1),(-1,0)]:
             with self.assertRaises(LoadError):
                 load_rule(*pair)
         p={"A":{"process_s_per_op":.1},"B":{"process_s_per_op":.11}}
         r=summarize([copy.deepcopy(p) for _ in range(5)])
         self.assertAlmostEqual(r["process_s_per_op"]["changes_pct"]["median"],10)
+
+    def test_control_requires_all_five_changes_in_band(self):
+        for changes in ([-3]*5, [3]*5, [-3,-1,0,2,3]):
+            self.assertTrue(neutral_control(changes))
+        for changes in ([0]*4, [0]*6, [0,0,0,0,3.001], [-3.001,0,0,0,0], [0,0,0,0,math.nan]):
+            self.assertFalse(neutral_control(changes))
 
     def test_harness_cpu_excluded_by_identity(self):
         a,b=sample(),sample(True)
@@ -144,8 +164,8 @@ class RelativePerf(unittest.TestCase):
                 require_matching_config({"config":cfg},{"config":changed})
 
     def test_preflight_and_capture_limit_on_both_arms_including_first_control(self):
-        for pre,loads,runs in [([11],[],0),([4,11],[3],1),([4],[11],1),
-                               ([4,5],[3,11],2)]:
+        for pre,loads,runs in [([31],[],0),([4,31],[3],1),([4],[31],1),
+                               ([4,5],[3,31],2)]:
             checks=[{"one_core_percent":x} for x in pre]*4
             arms=[{"load":{"one_core_percent":x}} for x in loads]*4
             with self.subTest(pre=pre,loads=loads), tempfile.TemporaryDirectory() as folder, \

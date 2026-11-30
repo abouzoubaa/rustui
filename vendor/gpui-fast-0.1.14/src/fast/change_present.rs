@@ -9,9 +9,9 @@ pub fn fast_coalesce_enabled() -> bool {
     #[cfg(rustui_p2_motion_diagnostics)]
     {
         static DISABLED: OnceLock<bool> = OnceLock::new();
-        if *DISABLED.get_or_init(|| {
-            std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1")
-        }) {
+        if *DISABLED
+            .get_or_init(|| std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1"))
+        {
             return false;
         }
     }
@@ -33,19 +33,42 @@ pub fn fast_any_change_enabled() -> bool {
 }
 #[derive(Default)]
 struct Surface {
+    phase: Option<Instant>,
     last: Option<Instant>,
     built: Option<Instant>,
     build_lease: bool,
     version: Option<u64>,
+    newest_waiting: Option<u64>,
     pending: Option<Instant>,
 }
 impl Surface {
+    // The observed timestamp and the admission timestamp share a monotonic clock.
+    // Euclidean division also handles a Metal callback predicting a future edge.
+    fn next_edge(&self, last: Instant, period: Duration) -> Option<Instant> {
+        let Some(anchor) = self.phase else {
+            return last.checked_add(period);
+        };
+        if period.is_zero() {
+            return None;
+        }
+        let delta = if last >= anchor {
+            last.duration_since(anchor).as_nanos() as i128
+        } else {
+            -(anchor.duration_since(last).as_nanos() as i128)
+        };
+        let nanos = period.as_nanos() as i128;
+        let remaining = (nanos - delta.rem_euclid(nanos)).try_into().ok()?;
+        last.checked_add(Duration::from_nanos(remaining))
+    }
+
     fn before_build(&mut self, now: Instant, period: Duration) -> bool {
-        self.pending = self
-            .built
-            .or(self.last)
-            .and_then(|last| last.checked_add(period))
-            .filter(|due| *due > now);
+        self.pending = (if self.phase.is_some() {
+            self.built.max(self.last)
+        } else {
+            self.built.or(self.last)
+        })
+        .and_then(|last| self.next_edge(last, period))
+        .filter(|due| *due > now);
         if self.pending.is_none() {
             self.built = Some(now);
             self.build_lease = true;
@@ -55,7 +78,7 @@ impl Surface {
         }
     }
     fn consume_build(&mut self, now: Instant, period: Duration, version: u64) -> u8 {
-        if std::mem::take(&mut self.build_lease) {
+        if std::mem::take(&mut self.build_lease) && self.phase.is_none() {
             if self.version.is_some_and(|v| version <= v) {
                 1
             } else {
@@ -66,13 +89,23 @@ impl Surface {
         }
     }
     fn admit(&mut self, now: Instant, period: Duration, version: u64) -> u8 {
+        if self.phase.is_some() {
+            if self.newest_waiting.is_some_and(|waiting| version < waiting) {
+                return 1;
+            }
+            if self.version.is_none_or(|submitted| version > submitted) {
+                self.newest_waiting = Some(version);
+            }
+        } else {
+            self.newest_waiting = None;
+        }
         if self.version.is_some_and(|v| version <= v) {
             self.pending = None;
             return 1;
         }
         if let Some(due) = self
             .last
-            .and_then(|last| last.checked_add(period))
+            .and_then(|last| self.next_edge(last, period))
             .filter(|due| *due > now)
         {
             self.pending = Some(due);
@@ -82,6 +115,7 @@ impl Surface {
         0
     }
     fn submitted(&mut self, now: Instant, version: u64) {
+        self.newest_waiting = None;
         self.last = Some(now);
         self.version = Some(version);
         self.pending = None;
@@ -90,6 +124,7 @@ impl Surface {
 #[derive(Default)]
 struct State {
     surfaces: HashMap<(WindowId, u64), Surface>,
+    clocks: HashMap<WindowId, (u64, Option<Instant>)>,
     periods: HashMap<WindowId, Duration>,
     timers: HashSet<WindowId>,
     causes: HashMap<WindowId, u8>,
@@ -97,6 +132,90 @@ struct State {
 fn state() -> &'static Mutex<State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
     S.get_or_init(Default::default)
+}
+/// Opt-in independently of the shipping latency profile.
+pub fn fast_refresh_slot_requested() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("GPUI_FAST_REFRESH_SLOT_COALESCE").as_deref() == Ok("1"))
+}
+pub fn fast_refresh_slot_source(window: WindowId, metal: bool) {
+    if !fast_refresh_slot_requested() {
+        return;
+    }
+    if metal {
+        state().lock().unwrap().clocks.insert(window, (0, None));
+    } else {
+        eprintln!("GPUI_FAST_REFRESH_SLOT_COALESCE unsupported: no Metal display-link phase");
+    }
+}
+pub fn fast_refresh_slot_reset(window: WindowId) {
+    if !fast_refresh_slot_requested() {
+        return;
+    }
+    if let Some((generation, phase)) = state().lock().unwrap().clocks.get_mut(&window) {
+        *generation += 1;
+        *phase = None;
+    }
+}
+pub fn fast_refresh_slot_generation(window: WindowId) -> Option<u64> {
+    if !fast_refresh_slot_requested() {
+        return None;
+    }
+    state()
+        .lock()
+        .unwrap()
+        .clocks
+        .get(&window)
+        .map(|clock| clock.0)
+}
+pub fn fast_refresh_slot_observe(window: WindowId, generation: u64, timestamp: f64, host: f64) {
+    let received = Instant::now();
+    let delta = timestamp - host;
+    if !delta.is_finite() || delta.abs() > 0.5 || timestamp <= 0.0 {
+        return;
+    }
+    let span = Duration::from_secs_f64(delta.abs());
+    let anchor = if delta >= 0.0 {
+        received.checked_add(span)
+    } else {
+        received.checked_sub(span)
+    };
+    let Some(anchor) = anchor else {
+        return;
+    };
+    let mut state = state().lock().unwrap();
+    if let Some((current, phase)) = state.clocks.get_mut(&window)
+        && *current == generation
+        && phase.is_none_or(|last| anchor > last)
+    {
+        if phase.is_none() && crate::fast_latency_enabled() {
+            crate::fast_latency_config(window, "p23_refresh_phase", [0.; 4]);
+        }
+        *phase = Some(anchor);
+    }
+}
+
+impl State {
+    fn surface_cadence(
+        &mut self,
+        window: WindowId,
+        surface: u64,
+        now: Instant,
+    ) -> (&mut Surface, Duration) {
+        let period = self
+            .periods
+            .get(&window)
+            .copied()
+            .unwrap_or(Duration::from_secs_f64(1. / 60.));
+        let phase = self
+            .clocks
+            .get(&window)
+            .and_then(|clock| clock.1)
+            .filter(|at| now.saturating_duration_since(*at) < Duration::from_millis(500));
+        let s = self.surfaces.entry((window, surface)).or_default();
+        s.phase = phase;
+        (s, period)
+    }
 }
 /// Diagnostic bit mask: input=1, binding=2, visible colours=4; zero=other.
 pub fn fast_note_frame_cause(w: WindowId, cause: u8) {
@@ -127,15 +246,9 @@ pub fn fast_surface_build_admit(w: WindowId, surface: u64) -> bool {
         return true;
     }
     let mut s = state().lock().unwrap();
-    let period = s
-        .periods
-        .get(&w)
-        .copied()
-        .unwrap_or(Duration::from_secs_f64(1. / 60.));
-    s.surfaces
-        .entry((w, surface))
-        .or_default()
-        .before_build(Instant::now(), period)
+    let now = Instant::now();
+    let (surface, period) = s.surface_cadence(w, surface, now);
+    surface.before_build(now, period)
 }
 pub(crate) fn before_build(window: &Window, cx: &mut App) -> bool {
     configure(window, cx);
@@ -160,16 +273,9 @@ pub fn fast_surface_admit(surface: u64) -> u8 {
     };
     let version = crate::fast::present_order::scene_version(w);
     let mut s = state().lock().unwrap();
-    let period = s
-        .periods
-        .get(&w)
-        .copied()
-        .unwrap_or(Duration::from_secs_f64(1. / 60.));
-    let reason =
-        s.surfaces
-            .entry((w, surface))
-            .or_default()
-            .consume_build(Instant::now(), period, version);
+    let now = Instant::now();
+    let (cadence, period) = s.surface_cadence(w, surface, now);
+    let reason = cadence.consume_build(now, period, version);
     if reason != 0 {
         crate::fast_latency_config(
             w,
@@ -234,8 +340,9 @@ pub(crate) fn arm(window: &Window, cx: &mut App) -> bool {
     true
 }
 pub(crate) fn close(w: WindowId) {
-    if fast_coalesce_enabled() {
+    if fast_coalesce_enabled() || fast_refresh_slot_requested() {
         let mut s = state().lock().unwrap();
+        s.clocks.remove(&w);
         s.surfaces.retain(|(id, _), _| *id != w);
         s.periods.remove(&w);
         s.causes.remove(&w);
@@ -245,6 +352,59 @@ pub(crate) fn close(w: WindowId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn refresh_slots_consume_the_latest_input_once_across_boundaries() {
+        let t = Instant::now();
+        let p = Duration::from_millis(8);
+        let early = Duration::from_micros(100);
+        // CAMetalDisplayLink can announce an edge ahead of the first input.
+        let mut base = Surface {
+            phase: Some(t + 2 * p),
+            ..Default::default()
+        };
+        let mut overlay = Surface {
+            phase: Some(t + 2 * p),
+            ..Default::default()
+        };
+        assert!(base.before_build(t + p - early, p));
+        assert_eq!(base.consume_build(t + p - early, p, 1), 0);
+        base.submitted(t + p - early, 1);
+        assert!(base.before_build(t + p, p)); // one tick later, not one period later
+        assert_eq!(base.consume_build(t + p, p, 2), 0);
+        base.submitted(t + p, 2);
+        assert!(!base.before_build(t + p + early, p));
+        assert!(overlay.before_build(t + p + early, p));
+        assert_eq!(overlay.consume_build(t + p + early, p, 1), 0);
+        overlay.submitted(t + p + early, 1);
+        // Two newer versions arrive in the same slot. The timer reads live state.
+        assert_eq!(base.admit(t + 2 * p - early, p, 3), 2);
+        assert_eq!(base.admit(t + 2 * p - early, p, 4), 2);
+        assert_eq!(base.admit(t + 2 * p - early, p, 2), 1); // stale paint cannot cancel the timer
+        assert_eq!(base.admit(t + 2 * p, p, 3), 1); // version 4 superseded 3
+        assert_eq!(base.pending, Some(t + 2 * p));
+        assert!(base.before_build(t + 2 * p + early, p));
+        assert_eq!(base.consume_build(t + 2 * p + early, p, 4), 0);
+        base.submitted(t + 2 * p + early, 4);
+        assert_eq!(base.admit(t + 3 * p, p, 4), 1);
+        assert_eq!(base.admit(t + 4 * p, p, 3), 1);
+        assert_eq!(base.version, Some(4));
+        assert_eq!(overlay.version, Some(1));
+    }
+
+    #[test]
+    fn a_build_crossing_a_refresh_charges_the_submission_slot() {
+        let t = Instant::now();
+        let p = Duration::from_millis(8);
+        let mut s = Surface {
+            phase: Some(t),
+            ..Default::default()
+        };
+        assert!(s.before_build(t + p - Duration::from_micros(1), p));
+        assert_eq!(s.consume_build(t + p, p, 1), 0);
+        s.submitted(t + p, 1);
+        assert!(!s.before_build(t + p + Duration::from_micros(1), p));
+        assert!(s.before_build(t + 2 * p, p));
+    }
     #[test]
     fn prebuild_admission_preserves_independent_overlay_and_pending_dirty() {
         let now = Instant::now();

@@ -274,6 +274,19 @@ impl gpui::Render for NativeSurface {
                 )
                 .into_any_element();
         }
+        #[cfg(feature = "p2-motion-diagnostics")]
+        if self.motion_rows {
+            gpui::fast_latency_config(
+                window.window_handle().window_id(),
+                "p23_card_position",
+                [
+                    f64::from(f32::from(self.card.x)),
+                    f64::from(f32::from(self.card.y)),
+                    0.,
+                    0.,
+                ],
+            );
+        }
         gpui::div()
             .id("g0-board")
             .size_full()
