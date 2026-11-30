@@ -8,6 +8,7 @@ out="$(cd "$1" && pwd)"
 export CARGO_TARGET_DIR="$HOME/.cache/rustui-target"
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
 helper="$out/libG5Native.dylib"
+xcrun clang -Wall -Wextra -Werror -O2 apps/latency-ref/p2_motion_feeder.c -o "$out/p2-motion-feeder"
 xcrun clang -DP2_MOTION_DRIVER -fobjc-arc -O2 -dynamiclib apps/latency-ref/native_input.m \
     -framework AppKit -framework QuartzCore -framework CoreGraphics -o "$helper"
 xcrun clang -fobjc-arc -O2 apps/latency-ref/p2_appkit_motion.m "$helper" \

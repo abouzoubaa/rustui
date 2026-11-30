@@ -217,7 +217,7 @@ def main():
     if not 1 <= args.seconds <= 60:
         p.error("--seconds must be between 1 and 60")
     build = {}
-    for name in ("lab", "appkit", "pixels", "libG5Native.dylib"):
+    for name in ("lab", "appkit", "pixels", "libG5Native.dylib", "p2-motion-feeder"):
         with (args.tools / name).open("rb") as binary:
             build[name] = hashlib.file_digest(binary, "sha256").hexdigest()
     for scene in args.scene or ["drag", "scroll"]:

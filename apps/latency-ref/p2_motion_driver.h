@@ -1,6 +1,7 @@
 // The unshipped P2 motion helper shares a preallocated sample ledger with SCK.
 // Each entry has five 64-bit words: scheduled, posted, handled, cumulative
 // precise wheel delta (device pixels), and native event timestamp (Mach ticks).
+#include "p2_motion_packet.h"
 #import <fcntl.h>
 #import <errno.h>
 #import <libproc.h>
@@ -142,15 +143,15 @@ static void p2handled(unsigned n, uint64_t tick, NSEvent *e) {
   atomic_store_explicit((_Atomic uint64_t *)&rec[2], tick,
                         memory_order_release);
 }
-static void p2post(unsigned n, uint64_t scheduled, bool independent) {
+static void p2post(P2MotionPacket packet, bool independent) {
+  unsigned n = (unsigned)packet.sequence;
   if (n >= P2_CAP)
     abort();
   uint64_t *rec = p2entry(n);
-  rec[0] = scheduled;
+  rec[0] = packet.deadline;
   rec[1] = mach_absolute_time();
   atomic_store_explicit((_Atomic uint64_t *)&p2log[6], n, memory_order_release);
-  unsigned t = n % 480, step = t <= 240 ? t : 480 - t;
-  double x = 132. + 3. * step, y = 132. + 1.5 * step + 2. * (n / 240);
+  double x = packet.x, y = packet.y;
   if (!independent) {
     if (!g5_native_post(p2wheel ? 5 : 2, n, p2wheel ? 400. : x,
                         p2wheel ? -1. : y))
@@ -178,6 +179,41 @@ static void p2post(unsigned n, uint64_t scheduled, bool independent) {
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [NSApp postEvent:ev atStart:NO];
   }
+}
+static NSTask *p2feeder;
+static NSPipe *p2feederLifetime;
+static void p2startFeeder(unsigned count) {
+  NSURL *dir = NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent;
+  p2feeder = [[NSTask alloc] init];
+  p2feeder.executableURL = [dir URLByAppendingPathComponent:@"p2-motion-feeder"];
+  p2feeder.arguments = @[@(p2log[4]).stringValue, @(count).stringValue];
+  NSPipe *events = [NSPipe pipe];
+  p2feederLifetime = [NSPipe pipe];
+  p2feeder.standardInput = p2feederLifetime;
+  p2feeder.standardOutput = events;
+  NSError *error = nil;
+  if (![p2feeder launchAndReturnError:&error]) {
+    NSLog(@"P2 motion feeder failed to start: %@", error);
+    abort();
+  }
+  fprintf(stderr, "P2_FEEDER %d\n", p2feeder.processIdentifier);
+  // Only the target app can address its NSWindow in the local AppKit queue.
+  // This adapter blocks between packets. All scheduling and spinning are external.
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+    int fd = events.fileHandleForReading.fileDescriptor;
+    for (unsigned n = 1; n <= count; ++n) @autoreleasepool {
+      P2MotionPacket packet;
+      size_t received = 0;
+      while (received < sizeof(packet)) {
+        ssize_t size = read(fd, (char *)&packet + received, sizeof(packet) - received);
+        if (size < 0 && errno == EINTR) continue;
+        if (size <= 0) abort();
+        received += (size_t)size;
+      }
+      if (packet.sequence != n) abort();
+      p2post(packet, true);
+    }
+  });
 }
 static int p2control(unsigned action, NSWindow *win) {
   if (action == 11) {
@@ -250,23 +286,7 @@ static int p2control(unsigned action, NSWindow *win) {
       p23scheduleCpu(p2log[4], p2log[5]);
     }
     if (!p23idle && p2regular)
-      dispatch_async(
-          dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
-            unsigned limit = (unsigned)llround(p2duration * 120.);
-            for (unsigned n = 1; n <= limit; n++)
-              @autoreleasepool {
-                uint64_t deadline =
-                    p2log[4] + llround((n - .5) * p2ticks / 120.);
-                // The feeder has its own clock. macOS may resume a sleeping
-                // thread late. Sleep for most of the period, then align the
-                // final 1.5 ms.
-                mach_wait_until(deadline - (uint64_t)(.0015 * p2ticks));
-                while (mach_absolute_time() < deadline) {
-                }
-
-                p2post(n, deadline, true);
-              }
-          });
+      p2startFeeder((unsigned)llround(p2duration * 120.));
   }
   uint64_t now = mach_absolute_time();
   if (now >= p2log[5] + (uint64_t)(.35 * p2ticks)) {
@@ -288,11 +308,16 @@ static int p2control(unsigned action, NSWindow *win) {
               p23seconds(p23cpu[1].usage.ru_utime) - p23seconds(p23cpu[0].usage.ru_utime),
               p23seconds(p23cpu[1].usage.ru_stime) - p23seconds(p23cpu[0].usage.ru_stime));
     }
+    if (p2feeder) {
+      [p2feederLifetime.fileHandleForWriting closeFile];
+      [p2feeder waitUntilExit];
+      if (p2feeder.terminationStatus != 0) abort();
+    }
     if (!p23idle && !p2wheel)
       g5_native_post(4, 0, 132, 132);
     return 0;
   }
   if (!p23idle && !p2regular && now >= p2log[4] && now < p2log[5])
-    p2post(++p2count, now, false);
+    p2post(p2motionPacket(++p2count, now), false);
   return 1;
 }

@@ -65,6 +65,23 @@ class P23MetalTest(unittest.TestCase):
 
 
 class P23PairProtocolTest(unittest.TestCase):
+    def test_external_feeder_requires_same_child_and_executable_at_both_boundaries(self):
+        from run_p2_refresh_slots import motion_feeder
+        exe = Path("/example/p2-motion-feeder")
+        identity = (55, "start", str(exe))
+        marks = ["P2_FEEDER 66"]
+        def snapshot(identity, seconds):
+            return {"ps": (0, 0, {66: (identity, seconds)})}
+        begin = snapshot(identity, 1.0)
+        end = snapshot(identity, 2.5)
+        self.assertEqual(motion_feeder(marks, begin, end, 55, exe), {"pid": 66, "cpu_s": 1.5})
+        for bad in [(55, "later", str(exe)), (54, "start", str(exe)), (55, "start", "/other")]:
+            with self.assertRaises(ValueError):
+                motion_feeder(marks, begin, snapshot(bad, 2.5), 55, exe)
+        for missing in ([], marks * 2, ["P2_FEEDER 55"]):
+            with self.assertRaises(ValueError):
+                motion_feeder(missing, begin, end, 55, exe)
+
     def test_order_and_deferred_retries(self):
         from paired_blocks import paired_blocks
         calls = []
