@@ -176,6 +176,10 @@ pub fn run(path: &str, iterations: usize) {
         warm::run(iterations, path == "typing-warm-verify");
         return;
     }
+    if path == "typing-edit-matrix" {
+        warm::run_edit_matrix(iterations);
+        return;
+    }
     if path == "typing-retention" {
         assert!(iterations > 0);
         typing_retention(iterations);

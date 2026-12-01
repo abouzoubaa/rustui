@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a headless Lab typing diagnostic for ordinary edits and Rust syntax delimiters.
+
 - Add warm-batch typing and fresh-context phase timings to the headless Lab benchmark.
 
 - Add an opt-in CodeEditor path that compares text in place and writes an owned binding value without temporary copies.
