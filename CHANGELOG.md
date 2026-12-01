@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add warm-batch typing and fresh-context phase timings to the headless Lab benchmark.
+
 - Add an opt-in CodeEditor path that compares text in place and writes an owned binding value without temporary copies.
 
 - Lock the GPUI Kit family proof fixture to reproducible dependency versions.
