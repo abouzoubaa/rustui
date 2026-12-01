@@ -4,6 +4,9 @@ use super::*;
 #[path = "headless_edits.rs"]
 mod edits;
 
+#[path = "headless_enter.rs"]
+pub(super) mod enter;
+
 pub(super) fn run_edit_matrix(repetitions: usize, newline_only: bool) {
     edits::run(repetitions, newline_only);
 }
@@ -216,6 +219,8 @@ pub(super) fn run(iterations: usize, verify: bool) {
     let mut allocation_reference: Option<(u64, u64)> = None;
     let mut samples = Vec::with_capacity(iterations);
     let mut reference_scene = None;
+    #[cfg(feature = "p2-counters")]
+    let mut enter_counts = [0_u32; 5];
     let start = Instant::now();
     for batch in 0..iterations / KEYS_PER_BATCH {
         let mut cx = context(&text);
@@ -227,7 +232,21 @@ pub(super) fn run(iterations: usize, verify: bool) {
         let scheduler = cx.dispatcher.scheduler();
         for (index, &key) in keys.iter().enumerate() {
             cx.executor().advance_clock(KEY_INTERVAL);
+            #[cfg(feature = "p2-counters")]
+            if key == 10 {
+                rustui::gpui_component::input::start_syntax_context_probe();
+            }
             let sample = measure_key(&mut fixture, index, key);
+            #[cfg(feature = "p2-counters")]
+            if key == 10 {
+                let [calls, parses, timeouts] =
+                    rustui::gpui_component::input::take_syntax_context_probe();
+                enter_counts[0] += 1;
+                enter_counts[1] += u32::from(calls != 0);
+                enter_counts[2] += calls;
+                enter_counts[3] += parses;
+                enter_counts[4] += timeouts;
+            }
             assert_eq!(
                 scheduler.pending_task_counts(),
                 (0, 0),
@@ -292,6 +311,8 @@ pub(super) fn run(iterations: usize, verify: bool) {
             println!("HEADLESS_WARM_HEAP {} {observed:?}", batch + 1);
         }
     }
+    #[cfg(feature = "p2-counters")]
+    println!("HEADLESS_REALISTIC_ENTER_COUNTS {enter_counts:?}");
     println!("HEADLESS_WARM_RUNTIME {}", start.elapsed().as_nanos());
     for (index, sample) in samples.iter().enumerate() {
         let (allocations, bytes) = sample.allocations.map_or_else(

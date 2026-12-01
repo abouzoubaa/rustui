@@ -14,6 +14,8 @@ mod overlay;
 pub(crate) mod popovers;
 mod search;
 mod syntax_context;
+#[doc(hidden)]
+pub use syntax_context::{start_syntax_context_probe, take_syntax_context_probe};
 
 pub(crate) use clear_button::*;
 pub use content_type::*;

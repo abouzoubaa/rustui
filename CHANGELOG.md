@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in editor path that checks bracket pairs and indentation before consulting syntax on Enter.
+
 - Trial Rust 1.100.1 for repository builds and native verification.
 
 - Enable borrowed text for CodeEditor bindings by default. Set `RUSTUI_P4_EDITOR_BORROW_TEXT=0` to restore the copy path.
