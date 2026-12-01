@@ -46,6 +46,28 @@ The repeated-Enter workloads below are diagnostic totals over 2,000 keys. The ex
 | Middle | 4,662 → 5,934 | 9,384 → 11,928 | 59,368 → 77,176 | 1,990 → 1,990 | 7,960 → 7,960 | 84,602 → 111,314 | 0 / 0 in both arms |
 | End | 2,724 → 4,751 | 5,508 → 9,562 | 29,100 → 49,370 | 0 → 0 | 0 → 0 | 36,848 → 61,172 | 0 / 0 in both arms |
 
+## Why repeated Enter built more scenes
+
+**Disposition: KEEP OPT-IN.** In the original 2,000-key diagnostics, scene builds rose by 37% at the start, 27% in the middle and 74% at EOF. The follow-up captured every scene at the end of `Window::draw` for one 200-key batch per position and mode. It compared each scene with its immediate predecessor and linked extra builds to the callback that invalidated the editor view. A build counts as extra when its ordinal within a key exceeds the off arm's count for that key. The temporary trace changes pacing, so those counts are for attribution.
+
+| Starting position | Scenes off → on, motion enabled | Extra scenes | Scenes off → on, reduced-motion control |
+| --- | ---: | ---: | ---: |
+| Start | 460 → 502 | 42 | 409 → 409 |
+| Middle | 442 → 457 | 15 | 411 → 411 |
+| EOF | 250 → 290 | 40 | 211 → 211 |
+
+None of the 97 extra scenes advanced the document, moved the caret, changed the visible text glyphs or their highlight colours, or changed painted line numbers. The editor had already painted the current document revision. The 20 EOF traces with a viewport-range change moved the reported first row by one while leaving the scroll offset and painted glyphs unchanged. Eleven EOF traces also had a difference in the aggregate non-quad snapshot; those differences were left unclassified. In the earlier trace, one additional scene at the start and one in the middle had no detected change in any compared category.
+
+| Position, Enter, scene | Text / caret / highlight / line numbers | Scroll offset | Other visible scene change | Request path |
+| --- | --- | --- | --- | --- |
+| Start, 57, 175 | Same / same / same / same | −538 pt, same | Track and thumb alpha 0.5725 → 0.5764 | Scrollbar visibility → animation callback |
+| Start, 57, 176 | Same / same / same / same | −538 pt, same | Track and thumb alpha 0.5764 → 0.5797 | Scrollbar visibility → animation callback |
+| Middle, 17, 77 | Same / same / same / same | −99,738 pt, same | Track and thumb alpha 0.7901 → 0.7972 | Scrollbar visibility → animation callback |
+| Middle, 17, 78 | Same / same / same / same | −99,738 pt, same | Track and thumb alpha 0.7972 → 0.8034 | Scrollbar visibility → animation callback |
+| EOF, 21, 74 | Same / same / same / same | −199,778 pt, same | Track and thumb alpha 0.6869 → 0.6923 | Scrollbar visibility → animation callback |
+
+The trigger was `Scrollbar::prepaint` in `crates/rustui-gpui-base/src/scrollbar.rs`. It samples visibility with real `Instant::now()` and calls `Window::request_animation_frame` while the fade is running. The callback calls `App::notify` for the editor view before the next build. The repeated-Enter fixture advances its own event and refresh clocks. Removing the roughly 5 ms per-key parse makes more refresh callbacks run before the wall-clock fade completes. The trace recorded 647 animation requests from that scrollbar visibility check. The reduced-motion control disabled those requests and eliminated the entire flag-dependent build count at all three positions. These are scrollbar animation builds, with the text already current. The adoption condition is unmet. The flag stays off by default and the P3a budgets are unchanged.
+
 ## Smart-indent oracle
 
 The two modes agreed on inserted text and the final cursor in all 19 cases. It covers opening braces, adjacent braces and parentheses, match arms, closures, dedent, comments and strings, positions immediately after opening and closing delimiters, and the start, middle and end of the large document. The pending-edit cases insert a comment or string delimiter and press Enter inside the adjacent braces before queued syntax work completes. Both cases exercise a real lookup. The dedent case uses an explicit Rust indentation rule and removes two of four leading spaces in both arms.
