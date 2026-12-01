@@ -180,6 +180,16 @@ pub fn run(path: &str, iterations: usize) {
         warm::run_edit_matrix(iterations, path == "typing-newline");
         return;
     }
+    if path == "typing-enter-warm" {
+        warm::enter::benchmark(iterations);
+        return;
+    }
+    #[cfg(feature = "p2-counters")]
+    if path == "typing-enter-oracle" {
+        assert_eq!(iterations, 1);
+        warm::enter::oracle();
+        return;
+    }
     if path == "typing-retention" {
         assert!(iterations > 0);
         typing_retention(iterations);

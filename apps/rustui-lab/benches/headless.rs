@@ -10,7 +10,7 @@ fn main() {
             rustui_lab::g0::run_headless_benchmark(path, iterations.parse().unwrap())
         }
         _ => panic!(
-            "usage: headless <typing|typing-warm|typing-warm-verify|typing-edit-matrix|typing-newline|highlight|scroll|log|typing-retention> <iterations>"
+            "usage: headless <typing|typing-warm|typing-warm-verify|typing-edit-matrix|typing-newline|typing-enter-warm|typing-enter-oracle|highlight|scroll|log|typing-retention> <iterations>"
         ),
     }
 }
