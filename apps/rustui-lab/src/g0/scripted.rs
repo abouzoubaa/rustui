@@ -50,6 +50,32 @@ impl ScriptedFixture {
         cx: &mut gpui::TestAppContext,
         setup_finished: impl FnOnce(),
     ) -> Self {
+        Self::prepare_document(scene, cx, setup_finished, None, (0, 0))
+    }
+
+    #[cfg(feature = "headless-bench")]
+    pub(super) fn prepare_typing_document(
+        cx: &mut gpui::TestAppContext,
+        document: String,
+        position: rustui::gpui_component::input::Position,
+    ) -> Self {
+        Self::prepare_document(
+            Scene::Typing,
+            cx,
+            || {},
+            Some(document),
+            (position.line, position.character),
+        )
+    }
+
+    fn prepare_document(
+        scene: Scene,
+        cx: &mut gpui::TestAppContext,
+        setup_finished: impl FnOnce(),
+        document: Option<String>,
+        cursor: (u32, u32),
+    ) -> Self {
+        let edit_matrix = document.is_some();
         let editor_state = Rc::new(RefCell::new(None));
         let editor_slot = editor_state.clone();
         let (owner, native) = cx.update(|app| {
@@ -66,7 +92,7 @@ impl ScriptedFixture {
                 .detach();
             }
             assert!(gpui::fast_g5_profile_enabled());
-            let (owner, native) = mount(scene, false, None, app);
+            let (owner, native) = mount(scene, false, document, app);
             native.update(app, |s, _| {
                 if scene == Scene::Scroll {
                     s.motion_rows = true;
@@ -94,8 +120,12 @@ impl ScriptedFixture {
                     .as_ref()
                     .expect("CodeEditor created input state")
                     .update(a, |state, cx| {
+                        // Delimiter diagnostics measure the key itself without an inserted partner.
+                        if edit_matrix {
+                            state.set_auto_close(false, w, cx);
+                        }
                         state.set_cursor_position(
-                            rustui::gpui_component::input::Position::new(0, 0),
+                            rustui::gpui_component::input::Position::new(cursor.0, cursor.1),
                             w,
                             cx,
                         );

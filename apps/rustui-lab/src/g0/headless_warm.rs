@@ -1,6 +1,13 @@
 //! Successive edits with the same clock and refresh sequence as the P3a fixture.
 use super::*;
 
+#[path = "headless_edits.rs"]
+mod edits;
+
+pub(super) fn run_edit_matrix(repetitions: usize) {
+    edits::run(repetitions);
+}
+
 const KEYS_PER_BATCH: usize = 200;
 #[cfg(feature = "p2-counters")]
 const LIVE_HEAP_LIMIT_BYTES: i64 = 2_000_000;

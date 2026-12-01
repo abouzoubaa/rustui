@@ -18,6 +18,8 @@ Use the warm typing benchmark for per-key work and the native checks for interac
 
 **Scope.** Coalesce pending edits by revision. Keep one newest pending revision per document while work is running, and apply a result only when its revision still matches. Retain parse scratch across edits where the parser supports it. Separate ordinary edits from comment and string delimiter edits. Use the parser's invalidation information when delimiters legitimately change a large region.
 
+**Measurement split.** Keep separate cases for opening and closing block comments and strings. The [Rust edit matrix](../perf/P4-3b-experiments.md#edit-matrix-results) found suffix-wide changes for block comments. String closes were costly even when Tree-sitter reported a short changed range. Track changed ranges, input-read coverage and worker completion separately. Include a newline control so a layout or input-path cost is visible independently of syntax invalidation.
+
 **Acceptance.** Compare ordinary edits and delimiter edits independently. Report parse requests, completed parses, discarded results, allocation bytes, and Immediate and Total CPU and wall time per key for each group. The input path does zero colouring work. Stale colour results applied must equal zero. Output after the worker settles must match a full parse on the same revision, including paired delimiter insertion and deletion.
 
 **Why the fork.** Revision scheduling, scratch ownership, and publication of styled ranges live in the Kit editor and highlighter integration. A caller of the existing editor API cannot govern those lifetimes or validate revisions at the result publication boundary.
