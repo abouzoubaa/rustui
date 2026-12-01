@@ -6,6 +6,9 @@ use super::{
 };
 use std::sync::Arc;
 
+#[path = "headless_warm.rs"]
+mod warm;
+
 const BATCH: usize = 100;
 
 #[derive(Clone, Copy)]
@@ -22,9 +25,14 @@ impl Path {
         }
     }
 
-    fn prepare(self, cx: &mut gpui::TestAppContext, key: Option<u32>) -> ScriptedFixture {
+    fn prepare(
+        self,
+        cx: &mut gpui::TestAppContext,
+        key: Option<u32>,
+        setup_finished: impl FnOnce(),
+    ) -> ScriptedFixture {
         let scene = self.scene();
-        let mut fixture = ScriptedFixture::prepare(scene, cx);
+        let mut fixture = ScriptedFixture::prepare_observing(scene, cx, setup_finished);
         cx.executor().advance_clock(if scene == Scene::Scroll {
             PERIOD
         } else {
@@ -164,6 +172,10 @@ fn typing_retention(iterations: usize) {
 }
 
 pub fn run(path: &str, iterations: usize) {
+    if path == "typing-warm" || path == "typing-warm-verify" {
+        warm::run(iterations, path == "typing-warm-verify");
+        return;
+    }
     if path == "typing-retention" {
         assert!(iterations > 0);
         typing_retention(iterations);
@@ -184,16 +196,22 @@ pub fn run(path: &str, iterations: usize) {
     let mut samples = Vec::with_capacity(iterations);
     let mut batches = Vec::with_capacity(iterations.div_ceil(BATCH));
     let mut batch = (0., 0.);
+    let typing = matches!(path, Path::Frame(Scene::Typing));
+    let mut phases = Vec::with_capacity(if typing { iterations } else { 0 });
     for index in 0..iterations {
+        let iteration_start = Instant::now();
+        let mut warmup_start = iteration_start;
         // The test platform owns no AppKit window and never renders pixels.
         let mut cx = gpui::TestAppContext::build_with_text_system(
             gpui::TestDispatcher::new(0),
             None,
             Arc::clone(&text),
         );
-        let mut fixture = path.prepare(&mut cx, key);
+        let mut fixture = path.prepare(&mut cx, key, || warmup_start = Instant::now());
         let before_frames = fixture.window.update(|w, _| w.layout_stats().frames);
+        let measurement_start = Instant::now();
         let sample = path.measure(&mut fixture, &cx, key);
+        let verification_start = Instant::now();
         batch.0 += sample.user_s;
         batch.1 += sample.system_s;
         samples.push(sample);
@@ -213,14 +231,33 @@ pub fn run(path: &str, iterations: usize) {
             }
             if matches!(path, Path::Frame(_)) {
                 assert!(w.layout_stats().frames > before_frames, "no scene built");
-                assert!(w.painted_scene().len() > 0, "empty scene built");
+                assert!(!w.painted_scene().is_empty(), "empty scene built");
             }
         });
+        let teardown_start = Instant::now();
         let dispatcher = cx.dispatcher.clone();
         cx.quit();
         drop(fixture);
         drop(cx);
         dispatcher.drain_tasks();
+        if typing {
+            let end = Instant::now();
+            phases.push([
+                (warmup_start - iteration_start).as_nanos(),
+                (measurement_start - warmup_start).as_nanos(),
+                (verification_start - measurement_start).as_nanos(),
+                (teardown_start - verification_start).as_nanos(),
+                (end - teardown_start).as_nanos(),
+                (end - iteration_start).as_nanos(),
+            ]);
+        }
+    }
+    for (index, phase) in phases.into_iter().enumerate() {
+        let [setup, warmup, operation, verify, teardown, total] = phase;
+        println!(
+            "HEADLESS_PHASE {} {setup} {warmup} {operation} {verify} {teardown} {total}",
+            index + 1
+        );
     }
     for (index, (user, system)) in batches.into_iter().enumerate() {
         println!("HEADLESS_BATCH {} {user:.9} {system:.9}", index + 1);

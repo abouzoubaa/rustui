@@ -26,6 +26,14 @@ These measurements cover application CPU work. Keep the shipping G5 profile on a
 
 First run the identical-binary A/A control. It qualifies as NEUTRAL if both median CPU/op and p10 wall time change by at most ±3%. A workload with an inconclusive control does not advance to A/B. Use three matched A/B runs in AB, BA, AB order. Use identical metric definitions and count each change as `(B − A) / A × 100`. GAIN requires both metrics to improve by at least 3% in all three runs. This protocol supports no conclusion about screen smoothness, input-to-display latency or battery use.
 
+### Warm-batch typing
+
+Use the fresh-context `typing` mode as the reference for harness runtime. The opt-in `typing-warm` workload opens the 10,000-line document once per 200-key batch and replays the same P3a key sequence from the same starting state in every batch and arm. Run at least ten complete batches. The warm batch's setup, warmup, verification and teardown occur outside the key timers.
+
+Report two measurements per key. Immediate covers input dispatch through the first observed frame containing the current editor revision. Total continues through all runnable parsing, highlighting and observer work from that key. Compute per-key process CPU as user plus system time. For each timer, report median batch CPU/key and nearest-rank p10 of per-key wall time. Both measurements must qualify on identical-binary A/A within ±3% before A/B. Keep the existing alternating A/B order and gain criteria.
+
+Run the allocation and P3a validity check on the separate counting build. Require per-key work-count parity, correct final text and scene for each batch, stable allocator-request counts and bytes across batches, and no more than 2 MB live Rust heap growth over ten batches. Compare full process runtime with fresh-context typing for the same number of measured keys. The warm harness target is at least 3×. See [the warm-batch guide](P4-3a-warm-bench.md) for commands.
+
 ## Profiling captures
 
 For the six P2-0 diagnostic captures, attribute CPU samples only to the RustUI Lab PID during its measured window. Before each capture, launch the frozen executable and allow at least 60 seconds for the macOS first-launch check, then take the starting load sample. Record 10-second background CPU samples and the top five background processes immediately before and after each capture, along with whole-window load and thermal status. Use the same CPU exclusions and one-core units as the paired runner.

@@ -13,10 +13,15 @@ fn point(x: f32, y: f32) -> gpui::Point<gpui::Pixels> {
 
 pub(super) fn drain(cx: &gpui::VisualTestContext) {
     let executor = cx.executor();
+    drain_observing(&executor, || {});
+}
+
+fn drain_observing(executor: &gpui::BackgroundExecutor, mut observe: impl FnMut()) {
     for _ in 0..10_000 {
         if !executor.tick() {
             return;
         }
+        observe();
     }
     panic!("work budget test never became quiescent");
 }
@@ -31,10 +36,20 @@ pub(super) struct ScriptedFixture {
     pub(super) handle: gpui::AnyWindowHandle,
     pub(super) window: gpui::VisualTestContext,
     pub(super) native: Entity<NativeSurface>,
+    #[cfg(feature = "headless-bench")]
+    pub(super) editor: Option<Entity<rustui::gpui_component::input::EditorState>>,
 }
 
 impl ScriptedFixture {
     pub(super) fn prepare(scene: Scene, cx: &mut gpui::TestAppContext) -> Self {
+        Self::prepare_observing(scene, cx, || {})
+    }
+
+    pub(super) fn prepare_observing(
+        scene: Scene,
+        cx: &mut gpui::TestAppContext,
+        setup_finished: impl FnOnce(),
+    ) -> Self {
         let editor_state = Rc::new(RefCell::new(None));
         let editor_slot = editor_state.clone();
         let (owner, native) = cx.update(|app| {
@@ -70,6 +85,7 @@ impl ScriptedFixture {
         cx.simulate_window_scale_factor_change(handle, 2.);
         let mut window = gpui::VisualTestContext::from_window(handle, cx);
         window.p3_budget_start(handle, PERIOD);
+        setup_finished();
         window.update(|w, a| {
             w.draw(a).clear(a);
             match scene {
@@ -117,6 +133,8 @@ impl ScriptedFixture {
             handle,
             window,
             native,
+            #[cfg(feature = "headless-bench")]
+            editor: editor_state.borrow().clone(),
         }
     }
 
@@ -160,6 +178,20 @@ impl ScriptedFixture {
         tick(&mut self.window, self.handle);
         if scene == Scene::Typing {
             tick(&mut self.window, self.handle);
+        }
+    }
+
+    #[cfg(feature = "headless-bench")]
+    pub(super) fn finish_typing_observing(
+        &mut self,
+        mut observe: impl FnMut(&mut gpui::VisualTestContext),
+    ) {
+        let executor = self.window.executor();
+        drain_observing(&executor, || observe(&mut self.window));
+        for _ in 0..2 {
+            self.window.p3_budget_tick(self.handle);
+            observe(&mut self.window);
+            drain_observing(&executor, || observe(&mut self.window));
         }
     }
 }
