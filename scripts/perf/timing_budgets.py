@@ -27,9 +27,9 @@ REFERENCE_KEYS = {"system", "model", "chip", "host", "macos", "os_build", "toolc
 TITLES = {
     "typing.immediate": "G5 and P4-3b borrowed text, warm editor frame",
     "typing.total": "G5-L9 and P4-3b borrowed text, warm editor plus worker completion",
-    "newline-start": "P4-4 Enter reference with cheap-first opt-in left off",
-    "newline-middle": "P4-4 Enter reference with cheap-first opt-in left off",
-    "newline-end": "P4-4 Enter reference with cheap-first opt-in left off",
+    "newline-start": "P4-4 adopted cheap-first Enter, directly measured at this file position",
+    "newline-middle": "P4-4 adopted cheap-first Enter, directly measured at this file position",
+    "newline-end": "P4-4 adopted cheap-first Enter, directly measured at this file position",
     "block-close": "P4-3b closing a Rust block comment",
     "string-close": "P4-3b closing a Rust string",
     "scroll": "G5 and P5 pinned-toolchain headless list",
@@ -216,6 +216,9 @@ def write_budgets(path, reference, budgets):
         for metric in METRICS:
             fields = ", ".join(f"{name} = {value:.9f}" for name, value in values[metric].items())
             lines.append(f"{metric} = {{ {fields} }}")
+    if path.exists():
+        lines.extend(("", "# Previous calibration (historical reference only)"))
+        lines.extend(("# " + line).rstrip() for line in path.read_text().splitlines())
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -260,21 +263,26 @@ def build():
     return Path(executables[0])
 
 
-def capture_pair(binary):
+def capture_pair(binary, wanted=None):
     a, b = {}, {}
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("RUSTUI_", "GPUI_FAST_", "GPUI_VIEW_", "DYLD_"))}
     env.update(RUSTUI_G5_PROFILE="1", RUSTUI_DAMAGE="0", GPUI_FAST_NO_DISPLAY_SYNC="0")
     digest = freeze(binary)
     for job, count, names in JOBS:
+        rows = {row for row in WORKLOADS if row.split(".")[0] in names}
+        if wanted is not None and rows.isdisjoint(wanted):
+            continue
         print(f"A/A {job}, {count} samples per arm", flush=True)
         for arm in (a, b):
             result = subprocess.run([binary, job, str(count)], cwd=ROOT, env=env,
                                     text=True, stdout=subprocess.PIPE, check=True)
-            arm.update(parse(result.stdout, job, count, names))
+            values = parse(result.stdout, job, count, names)
+            arm.update({key: row for key, row in values.items() if wanted is None or key in wanted})
         if freeze(binary) != digest:
             raise ValueError("headless binary changed during A/A")
-    if a.keys() != WORKLOADS or b.keys() != WORKLOADS:
+    expected = WORKLOADS if wanted is None else wanted
+    if a.keys() != expected or b.keys() != expected:
         raise ValueError("incomplete timing workloads")
     return a, b
 
@@ -285,6 +293,36 @@ def print_pair(a, b):
         print(f"{key}  CPU {values['cpu_ms']:.4f} ms  "
               f"p10 wall {values['wall_p10_ms']:.4f} ms  "
               f"A/A {changes[key]['cpu_ms']:+.2f}% / {changes[key]['wall_p10_ms']:+.2f}%")
+
+
+def run_gate(binary, reference, budgets):
+    pending = set(budgets)
+    for attempt in (1, 2):
+        print(f"Identical-binary A/A attempt {attempt}/2", flush=True)
+        a, b = capture_pair(binary, pending)
+        print_pair(a, b)
+        if changed := differences(reference, machine()):
+            print("INCONCLUSIVE: machine configuration changed during the measurements")
+            print("\n".join(changed))
+            return 2
+        unstable = control_failures(control_changes(a, b))
+        qualified = pending - unstable.keys()
+        outcome, excess = assessment({k: a[k] for k in qualified}, {k: b[k] for k in qualified}, budgets)
+        for key, values in unstable.items():
+            for metric, value in values.items():
+                print(f"Attempt {attempt}: {key} {metric} A/A {value:+.2f}% outside ±{PAIRED_LIMIT_PERCENT}%")
+        if outcome == "REGRESSION":
+            for key, values in excess.items():
+                for metric, (value, limit) in values.items():
+                    print(f"{key} {metric}: measured {value:.4f} ms exceeds {limit:.4f} ms")
+            print("REGRESSION")
+            return 1
+        if not unstable:
+            print("PASS")
+            return 0
+        pending = set(unstable)
+    print("INCONCLUSIVE: identical-binary A/A still unstable after one retry")
+    return 2
 
 
 def main():
@@ -308,27 +346,20 @@ def main():
 
         binary = build()
         print(f"Plain release binary SHA-256 {freeze(binary)}", flush=True)
+        if not args.calibrate:
+            return run_gate(binary, observed, budgets)
         pairs = []
-        for _ in range(2 if args.calibrate else 1):
+        for attempt in (1, 2):
+            print(f"Calibration A/A set {attempt}/2", flush=True)
             a, b = capture_pair(binary)
             print_pair(a, b)
             pairs.append((a, b))
-        if different := differences(observed, machine()):
-            print("INCONCLUSIVE: machine configuration changed during the measurements")
-            print("\n".join(different))
-            return 2
-        if args.calibrate:
-            write_budgets(args.calibrate, observed, make_budgets(pairs))
-            return 0
-        outcome, details = assessment(a, b, budgets)
-        print(outcome)
-        for key, values in details.items():
-            for metric, value in values.items():
-                if outcome == "INCONCLUSIVE":
-                    print(f"{key} {metric}: A/A {value:+.2f}% outside ±{PAIRED_LIMIT_PERCENT}%")
-                else:
-                    print(f"{key} {metric}: measured {value[0]:.4f} ms exceeds {value[1]:.4f} ms")
-        return {"PASS": 0, "REGRESSION": 1, "INCONCLUSIVE": 2}[outcome]
+            if changed := differences(observed, machine()):
+                print("INCONCLUSIVE: machine configuration changed during calibration")
+                print("\n".join(changed))
+                return 2
+        write_budgets(args.calibrate, observed, make_budgets(pairs))
+        return 0
     except (KeyError, ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"INVALID: {error}", file=sys.stderr)
         return 2

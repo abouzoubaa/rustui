@@ -14,6 +14,7 @@ from timing_budgets import (  # noqa: E402
     METRICS,
     WORKLOADS,
     assessment,
+    run_gate,
     control_changes,
     control_failures,
     differences,
@@ -67,6 +68,41 @@ class TimingBudgetTests(unittest.TestCase):
         result, reason = assessment(self.baseline, arm, self.budgets)
         self.assertEqual(result, "INCONCLUSIVE")
         self.assertGreater(reason["string-close.total"]["cpu_ms"], 3)
+
+    def exercise_gate(self, pairs, keys):
+        with (
+            patch("timing_budgets.capture_pair", side_effect=pairs) as capture,
+            patch("timing_budgets.machine", return_value=self.reference),
+            redirect_stdout(StringIO()) as output,
+        ):
+            code = run_gate(Path("bench"), self.reference, {k: self.budgets[k] for k in keys})
+        return code, [set(call.args[1]) for call in capture.call_args_list], output.getvalue()
+
+    def test_retries_only_unstable_rows_once_and_reports_both(self):
+        keys = {"scroll", "log"}
+        a = {k: self.baseline[k] for k in keys}
+        noisy = deepcopy(a)
+        noisy["scroll"]["cpu_ms"] *= 2
+        stable = {"scroll": a["scroll"]}
+        for retry, outcome in [(stable, 0), ({"scroll": noisy["scroll"]}, 2)]:
+            code, calls, output = self.exercise_gate([(a, noisy), (stable, retry)], keys)
+            self.assertEqual(code, outcome)
+            self.assertEqual(calls, [keys, {"scroll"}])
+            self.assertIn("attempt 1/2", output)
+            self.assertIn("attempt 2/2", output)
+            if outcome:
+                self.assertIn("INCONCLUSIVE", output)
+                self.assertNotIn("PASS", output)
+
+    def test_qualified_regression_is_never_retried_even_with_unstable_neighbor(self):
+        keys = {"scroll", "log"}
+        a = {k: dict(self.baseline[k]) for k in keys}
+        a["log"]["cpu_ms"] = self.budgets["log"]["cpu_ms"]["limit"] + 1
+        b = deepcopy(a)
+        b["scroll"]["cpu_ms"] *= 2
+        code, calls, output = self.exercise_gate([(a, b)], keys)
+        self.assertEqual((code, calls), (1, [keys]))
+        self.assertIn("REGRESSION", output)
 
     def test_machine_and_toolchain_mismatches(self):
         self.assertEqual(differences(self.reference, self.reference), [])

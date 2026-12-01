@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Add a local-only headless timing gate for editor, scrolling, and log work on the calibrated Mac.
-- Enter now checks bracket pairs and indentation before consulting syntax. Set `RUSTUI_P4_ENTER_CHEAP_FIRST=0` to restore the previous order.
 
+- Enter now checks bracket pairs and indentation before consulting syntax. Set `RUSTUI_P4_ENTER_CHEAP_FIRST=0` to restore the previous order.
 
 - Trial Rust 1.100.1 for repository builds and native verification.
 
