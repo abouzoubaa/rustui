@@ -20,12 +20,12 @@ prepaints = 6764
 injections_full = 0
 # G5-L3 · exact full-document highlight passes after warmup
 highlight_full = 0
-# P3a · measured allocation baseline for 200 keys, toleranced +15%
-allocations = 379800
-# P3a · measured requested bytes for 200 keys, toleranced +15%
-allocated_bytes = 731829289
+# P4-2 · measured allocation baseline for 200 keys, toleranced +15%
+allocations = 375577
+# P4-2 · measured requested bytes for 200 keys, toleranced +15%
+allocated_bytes = 398911842
 
-[typing_borrow_text]
+[typing_copy_text]
 # G5-3d · exact across 200 realistic keys
 frames = 223
 # G5-3d · exact minimum scene builds for one key
@@ -46,10 +46,10 @@ prepaints = 6764
 injections_full = 0
 # G5-L3 · exact full-document highlight passes after warmup
 highlight_full = 0
-# P4-2 · measured allocation baseline for 200 keys, toleranced +15%
-allocations = 375577
-# P4-2 · measured requested bytes for 200 keys, toleranced +15%
-allocated_bytes = 398911842
+# P3a · measured allocation baseline for 200 keys, toleranced +15%
+allocations = 379800
+# P3a · measured requested bytes for 200 keys, toleranced +15%
+allocated_bytes = 731829289
 
 [idle]
 # P2-4 · exact across 20 visible caret transitions

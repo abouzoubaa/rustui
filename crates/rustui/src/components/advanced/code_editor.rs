@@ -16,7 +16,7 @@ use crate::view::{EmptyView, RenderContext, View};
 
 fn borrow_editor_text() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("RUSTUI_P4_EDITOR_BORROW_TEXT").as_deref() == Ok("1"))
+    *ENABLED.get_or_init(|| std::env::var("RUSTUI_P4_EDITOR_BORROW_TEXT").as_deref() != Ok("0"))
 }
 
 fn editor_text_matches(editor: &EditorState, expected: &str, borrow: bool) -> bool {

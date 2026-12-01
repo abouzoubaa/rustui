@@ -56,7 +56,45 @@ fn cases() -> Vec<Edit> {
     ]
 }
 
-pub(super) fn run(repetitions: usize) {
+fn newline_cases() -> Vec<Edit> {
+    let before = editor_source();
+    let start = before.find('\n').unwrap() + 1;
+    let midpoint = before.find("fn block_250() {").unwrap();
+    [
+        ("newline-start", start),
+        ("newline-middle", midpoint),
+        ("newline-end", before.len()),
+    ]
+    .into_iter()
+    .map(|(name, offset)| Edit {
+        name,
+        before: before.clone(),
+        offset,
+        removed: 0,
+        inserted: "\n",
+        key: 10,
+    })
+    .collect()
+}
+
+#[cfg(feature = "p2-counters")]
+fn row_counts(fixture: &mut ScriptedFixture, row: usize, lines: usize) -> [usize; 5] {
+    let editor = fixture.editor.as_ref().unwrap().clone();
+    fixture.window.update(|_, cx| {
+        let map = editor.read(cx).display_map();
+        [
+            map.buffer_line_count(),
+            map.wrap_row_count(),
+            map.display_row_count(),
+            map.folded_ranges().len(),
+            (row..row + lines)
+                .map(|line| map.visible_wrap_row_count_for_buffer_line(line))
+                .sum(),
+        ]
+    })
+}
+
+pub(super) fn run(repetitions: usize, newline_only: bool) {
     assert!(repetitions > 0);
     assert!(gpui::fast_g5_profile_enabled() && gpui::fast_draw_first_enabled());
     assert!(!native_input::enabled());
@@ -65,7 +103,20 @@ pub(super) fn run(repetitions: usize) {
     if let Some(path) = &documents {
         std::fs::create_dir_all(path).unwrap();
     }
-    for edit in cases() {
+    let clock = (Instant::now(), std::time::SystemTime::now());
+    let epoch = clock.1.duration_since(std::time::UNIX_EPOCH).unwrap();
+    if newline_only {
+        println!(
+            "HEADLESS_NEWLINE_CLOCK {} {}",
+            std::process::id(),
+            epoch.as_nanos()
+        );
+    }
+    for edit in if newline_only {
+        newline_cases()
+    } else {
+        cases()
+    } {
         let mut expected = edit.before.clone();
         expected.replace_range(edit.offset..edit.offset + edit.removed, edit.inserted);
         let cursor = edit.offset + edit.removed;
@@ -91,7 +142,33 @@ pub(super) fn run(repetitions: usize) {
                 rustui::gpui_component::input::Position::new(row, column),
             );
             cx.executor().advance_clock(KEY_INTERVAL);
+            #[cfg(feature = "p2-counters")]
+            let before = newline_only.then(|| {
+                let rows = row_counts(&mut fixture, row as usize, 1);
+                (Work::snapshot(&mut fixture), rows)
+            });
             let sample = measure_key(&mut fixture, index, edit.key);
+            if newline_only {
+                let (start, end) = sample.immediate_bounds;
+                println!(
+                    "HEADLESS_NEWLINE_INTERVAL {} {} {} {}",
+                    edit.name,
+                    index + 1,
+                    (start - clock.0).as_nanos(),
+                    (end - clock.0).as_nanos(),
+                );
+            }
+            #[cfg(feature = "p2-counters")]
+            if let Some((before, rows)) = before {
+                let work = Work::snapshot(&mut fixture).since(before);
+                let after = row_counts(&mut fixture, row as usize, 2);
+                println!(
+                    "HEADLESS_NEWLINE_WORK {} {} {:?} {rows:?} {after:?}",
+                    edit.name,
+                    index + 1,
+                    work.0
+                );
+            }
             assert_eq!(cx.dispatcher.scheduler().pending_task_counts(), (0, 0));
             final_scene(&mut fixture, &expected);
             close(cx, fixture);
