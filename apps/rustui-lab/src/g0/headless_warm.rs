@@ -4,8 +4,8 @@ use super::*;
 #[path = "headless_edits.rs"]
 mod edits;
 
-pub(super) fn run_edit_matrix(repetitions: usize) {
-    edits::run(repetitions);
+pub(super) fn run_edit_matrix(repetitions: usize, newline_only: bool) {
+    edits::run(repetitions, newline_only);
 }
 
 const KEYS_PER_BATCH: usize = 200;
@@ -42,6 +42,7 @@ struct Timing {
 }
 
 struct KeySample {
+    immediate_bounds: (Instant, Instant),
     immediate: Timing,
     total: Timing,
     allocations: Option<(u64, u64)>,
@@ -69,10 +70,10 @@ fn measure_key(fixture: &mut ScriptedFixture, index: usize, key: u32) -> KeySamp
     let end = Mark::take();
     let after_allocations = allocations();
 
+    let frame = frame.expect("the key must reach a built frame");
     KeySample {
-        immediate: frame
-            .expect("the key must reach a built frame")
-            .since(&start),
+        immediate_bounds: (start.wall, frame.wall),
+        immediate: frame.since(&start),
         total: end.since(&start),
         allocations: before_allocations
             .zip(after_allocations)

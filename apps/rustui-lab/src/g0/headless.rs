@@ -176,8 +176,8 @@ pub fn run(path: &str, iterations: usize) {
         warm::run(iterations, path == "typing-warm-verify");
         return;
     }
-    if path == "typing-edit-matrix" {
-        warm::run_edit_matrix(iterations);
+    if path == "typing-edit-matrix" || path == "typing-newline" {
+        warm::run_edit_matrix(iterations, path == "typing-newline");
         return;
     }
     if path == "typing-retention" {

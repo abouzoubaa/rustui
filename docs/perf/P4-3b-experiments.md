@@ -33,7 +33,7 @@ Use the plain `typing-warm 2000` benchmark. Compare `RUSTUI_P4_EDITOR_BORROW_TEX
 
 ### Recommendation
 
-**KEEP OPT-IN.** Both timers qualified on identical-binary A/A. Immediate met the three-pair gain rule. Total fell short of the combined gain rule. The effect of the switch is scoped to the headless editor workload.
+**ADOPTED by owner for memory traffic.** Rust allocator bytes per key fell from 3.65 MB to 1.99 MB (−45.5%). Retained heap was unchanged. Headless Immediate CPU fell 7.91% (0.038 ms/key). This is a CPU measurement, and screen latency was outside the benchmark. Total CPU fell 2.58%. Both timers qualified on identical-binary A/A. Immediate met the three-pair gain rule. Total fell short of that rule. Set `RUSTUI_P4_EDITOR_BORROW_TEXT=0` to restore the copy path.
 
 | Metric | Median paired change |
 |---|---:|
@@ -46,4 +46,4 @@ The counting build measured 3.65 MB → 1.99 MB of Rust allocations per key. Aft
 
 ## Allocator experiment
 
-The mimalloc run was skipped. The existing identical-build highlighting controls alone exceed the ten-minute time limit for the full typing, scroll and highlighting matrix. The app and library allocator defaults stay as configured.
+**mimalloc DROPPED for Stage P.** The typing and log append trials were NEUTRAL. The remaining paths are untested, so their effect is unknown. The highlighting controls exceeded the time budget for the full matrix. The standard build uses the system allocator. See [PR #207](https://github.com/abouzoubaa/rustui/pull/207).
