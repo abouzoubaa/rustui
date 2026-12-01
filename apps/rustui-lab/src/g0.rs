@@ -287,19 +287,6 @@ impl gpui::Render for NativeSurface {
                 )
                 .into_any_element();
         }
-        #[cfg(feature = "p2-motion-diagnostics")]
-        if self.motion_rows {
-            gpui::fast_latency_config(
-                window.window_handle().window_id(),
-                "p23_card_position",
-                [
-                    f64::from(f32::from(self.card.x)),
-                    f64::from(f32::from(self.card.y)),
-                    0.,
-                    0.,
-                ],
-            );
-        }
         gpui::div()
             .id("g0-board")
             .size_full()
@@ -418,19 +405,7 @@ fn step(
             f32::from(point.y) as f64,
         );
     }
-    let stamp = if scene != Scene::Idle {
-        // Log appends retain at least the newest 20 rows in this fixed viewport;
-        // discrete edits/moves only claim the exact state version actually painted.
-        let first = if scene == Scene::Log {
-            tick.saturating_sub(19)
-        } else {
-            tick
-        };
-        window.fast_measure_input(scene.name(), tick as u64, first as u64)
-    } else {
-        None
-    };
-    let handled = match scene {
+    match scene {
         Scene::Idle => true,
         Scene::Scroll => unreachable!("native scroll handled above"),
         Scene::Typing => window.dispatch_keystroke(
@@ -491,11 +466,7 @@ fn step(
             );
             true
         }
-    };
-    if handled {
-        window.fast_input_handled(stamp);
     }
-    handled
 }
 
 fn warm_input(

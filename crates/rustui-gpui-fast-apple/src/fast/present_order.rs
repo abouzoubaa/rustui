@@ -176,7 +176,6 @@ impl OrderHold {
             .get(&self.id)
             .is_some_and(|(_, ticket)| ticket.submit(version));
         if !okay {
-            gpui::fast_latency_config(window, "g5_stale_submission", [version as f64, 0., 0., 0.]);
         }
         okay
     }

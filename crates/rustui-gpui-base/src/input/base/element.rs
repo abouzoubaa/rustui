@@ -2841,14 +2841,7 @@ impl<M: InputModeKind> TextElement<M> {
             );
             offset += len + 1;
         }
-        let (lines, hits) = rows.finish();
-        if gpui::fast_latency_enabled() {
-            gpui::fast_latency_config(
-                window.window_handle().window_id(),
-                "g56_shape_reuse",
-                [hits as f64, lines.len() as f64, 0., 0.],
-            );
-        }
+        let (lines, _) = rows.finish();
         lines
     }
 
@@ -3971,16 +3964,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
                     .last_painted_revision
                     .set(Some(state.document_revision));
             }
-            gpui::fast_latency_config(
-                window.window_handle().window_id(),
-                "g53_kit_paint_text",
-                [
-                    state.text.len() as f64,
-                    state.document_revision as f64,
-                    0.,
-                    0.,
-                ],
-            );
             (
                 state.focus_handle.clone(),
                 state.show_cursor(window, cx),

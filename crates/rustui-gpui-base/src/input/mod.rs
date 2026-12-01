@@ -43,8 +43,6 @@ pub use token_presentation::{
     InlineTokenClickEvent, InlineTokenClickListener, InlineTokenContext, InlineTokenHoverEvent,
     InlineTokenHoverListener, InlineTokenRenderer,
 };
-#[path = "base/edit_trace.rs"]
-mod edit_trace;
 #[path = "base/kind.rs"]
 mod kind;
 #[path = "editor/language.rs"]

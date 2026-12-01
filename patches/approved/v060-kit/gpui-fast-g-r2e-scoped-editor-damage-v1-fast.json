@@ -1,0 +1,39 @@
+{
+  "name": "gpui-fast-g-r2e-scoped-editor-damage-v1-fast",
+  "patch": "gpui-fast-g-r2e-scoped-editor-damage-v1-fast.patch",
+  "patch_sha256": "b9c7e8e07c34d7e96a6995220f535b0e6733a24a9186cf0b70a7ecbfc5d640a7",
+  "files": {
+    "crates/rustui-gpui-base/.cargo-checksum.json": {
+      "pre_sha256": "039a3c624a4983d1d6e5aa449a0da2d84c335db05b2af4a726868c5a040a653c",
+      "post_sha256": "9f9ec2b89890c029e78de29ca1b27f5a30409e50fba2443ff03db7d0be5db676"
+    },
+    "crates/rustui-gpui-base/src/input/base/element.rs": {
+      "pre_sha256": "03adb58f86b1319cf100927897d8e306f9f157cad61e8cc959d0c8a78e4c4f38",
+      "post_sha256": "ceba13e247ac0ecc9adb50c9728929c250cfa4ba7ddf004759f3ca846b666dbb"
+    },
+    "crates/rustui-gpui-base/src/input/base/prepaint_reuse.rs": {
+      "pre_sha256": "5a740b4152b9e039605d2f528c9e8cba73b8aadc9a0ad87f91be0f06cc349b74",
+      "post_sha256": "b84a60f7748be38ce38461c80d886021c574430d59ce294eb91c93fb37b329a6"
+    },
+    "crates/rustui-gpui-base/src/input/base/state.rs": {
+      "pre_sha256": "d08b425f3ad0b576e5d8a855478be0c6df75170c4859d28c741c95d4c1537841",
+      "post_sha256": "811b0907da67cd6aceb0430ba62d3886aae0ba61aff56fb08f679fe56963d6a2"
+    },
+    "vendor/gpui-base-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "039a3c624a4983d1d6e5aa449a0da2d84c335db05b2af4a726868c5a040a653c",
+      "post_sha256": "9f9ec2b89890c029e78de29ca1b27f5a30409e50fba2443ff03db7d0be5db676"
+    },
+    "vendor/gpui-base-0.9.1/src/input/base/element.rs": {
+      "pre_sha256": "03adb58f86b1319cf100927897d8e306f9f157cad61e8cc959d0c8a78e4c4f38",
+      "post_sha256": "ceba13e247ac0ecc9adb50c9728929c250cfa4ba7ddf004759f3ca846b666dbb"
+    },
+    "vendor/gpui-base-0.9.1/src/input/base/prepaint_reuse.rs": {
+      "pre_sha256": "5a740b4152b9e039605d2f528c9e8cba73b8aadc9a0ad87f91be0f06cc349b74",
+      "post_sha256": "b84a60f7748be38ce38461c80d886021c574430d59ce294eb91c93fb37b329a6"
+    },
+    "vendor/gpui-base-0.9.1/src/input/base/state.rs": {
+      "pre_sha256": "d08b425f3ad0b576e5d8a855478be0c6df75170c4859d28c741c95d4c1537841",
+      "post_sha256": "811b0907da67cd6aceb0430ba62d3886aae0ba61aff56fb08f679fe56963d6a2"
+    }
+  }
+}

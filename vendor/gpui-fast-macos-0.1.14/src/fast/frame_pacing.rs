@@ -75,41 +75,9 @@ pub(crate) fn choose(view: &NSView, metal_available: bool, window: WindowId) -> 
         gpui::fast_force_legacy_link(),
     );
     gpui::fast_refresh_slot_source(window, choice == Choice::Metal);
-    gpui::fast_latency_config(
-        window,
-        "g5_frame_source",
-        [
-            choice as u8 as f64,
-            major as f64,
-            available as u8 as f64,
-            gpui::fast_force_legacy_link() as u8 as f64,
-        ],
-    );
     choice
 }
-pub(crate) struct NativeTick(std::sync::atomic::AtomicU64);
-impl Default for NativeTick {
-    fn default() -> Self {
-        Self(std::sync::atomic::AtomicU64::new(0))
-    }
-}
-impl NativeTick {
-    pub(crate) fn record(&self) {
-        if gpui::fast_latency_enabled() {
-            let _ = self.0.compare_exchange(
-                0,
-                gpui::fast_latency_tick(),
-                std::sync::atomic::Ordering::AcqRel,
-                std::sync::atomic::Ordering::Acquire,
-            );
-        }
-    }
-    pub(crate) fn take(&self) -> u64 {
-        self.0.swap(0, std::sync::atomic::Ordering::AcqRel)
-    }
-}
 struct Inner {
-    tick: NativeTick,
     window: WindowId,
     data: *mut c_void,
     callback: extern "C" fn(*mut c_void),
@@ -127,7 +95,7 @@ define_class!(
     impl RustUIFastViewTarget {
         #[unsafe(method(tick:))]
         fn tick(&self,link:&AnyObject) {
-            let target=self.retain();let inner=target.ivars();inner.tick.record();inner.used.set(false);inner.woken.set(false);
+            let target=self.retain();let inner=target.ivars();inner.used.set(false);inner.woken.set(false);
             let active=gpui::fast_frame_input_active(inner.window);set_rate(link,inner,active);
             if let Some(at)=PlatformFrameSignal::capture(scheduler::Instant::now){inner.signal.record(at,FrameRequestSource::NativeCallback);}
             (inner.callback)(inner.data);
@@ -147,17 +115,6 @@ fn set_rate(link: &AnyObject, inner: &Inner, active: bool) {
     unsafe {
         let _: () = msg_send![link,setPreferredFrameRateRange:RateRange{minimum,maximum,preferred}];
     }
-    let actual: RateRange = unsafe { msg_send![link, preferredFrameRateRange] };
-    gpui::fast_latency_config(
-        inner.window,
-        "g5_view_rate",
-        [
-            actual.minimum as f64,
-            actual.maximum as f64,
-            actual.preferred as f64,
-            0.,
-        ],
-    );
 }
 pub(crate) struct ViewFrames {
     link: Retained<AnyObject>,
@@ -173,7 +130,6 @@ impl ViewFrames {
         main: MainThreadMarker,
     ) -> Self {
         let inner = Rc::new(Inner {
-            tick: Default::default(),
             window,
             data,
             callback,
@@ -196,9 +152,6 @@ impl ViewFrames {
             _target: target,
             inner,
         }
-    }
-    pub(crate) fn take_native_tick(&self) -> u64 {
-        self.inner.tick.take()
     }
     pub(crate) fn wake(&self) {
         self.inner.woken.set(true);
@@ -258,9 +211,6 @@ impl LegacyFrames {
         use gpui_util::ResultExt;
         self.running
             .set(self.source.borrow_mut().start(id).log_err().is_some());
-    }
-    pub(crate) fn take_native_tick(&self) -> u64 {
-        self.source.borrow().take_native_tick()
     }
     pub(crate) fn running(&self) -> bool {
         self.running.get()

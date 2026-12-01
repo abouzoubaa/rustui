@@ -92,9 +92,6 @@ impl MetalFrameSource {
     pub fn configure_fast(&self, window: gpui::WindowId) {
         crate::fast::frame_pacing::configure(&self.link, &self.fast_active, window);
     }
-    pub fn record_latency_properties(&self, window: gpui::WindowId) {
-        crate::fast::latency::link(window, &self.link);
-    }
 
     /// A paused link delivers no updates and acquires no drawables.
     pub fn set_paused(&self, paused: bool) {

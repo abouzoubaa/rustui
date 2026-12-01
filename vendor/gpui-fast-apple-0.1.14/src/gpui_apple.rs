@@ -48,5 +48,4 @@ mod tests {
     }
 }
 
-#[doc(hidden)]
-pub use fast::latency::latency_acquired;
+

@@ -863,11 +863,6 @@ impl MacWindowState {
             crate::fast::present_order::defer_source(self.handle.window_id());
             return;
         }
-        crate::fast::latency::settings(
-            self.handle.window_id(),
-            self.native_window,
-            matches!(&self.frame_source, FrameSource::Metal(_)),
-        );
         match &mut self.frame_source {
             FrameSource::View(source) => source.wake(),
             FrameSource::Legacy(source) => {
@@ -890,8 +885,6 @@ impl MacWindowState {
                 });
                 if let Some(source) = source {
                     source.configure_fast(self.handle.window_id());
-                    source.record_latency_properties(self.handle.window_id());
-                    gpui::fast_latency_config(self.handle.window_id(), "g5_link_recreate", [0.; 4]);
                     metal_frames.replace(Some(source));
                     self.renderer.set_display_link_attached(true);
                 }
@@ -919,7 +912,6 @@ impl MacWindowState {
                 if metal_frames.is_attached() {
                     // Detach the link rather than pause it, so that a synchronous
                     // draw can use the layer's `nextDrawable`.
-                    gpui::fast_latency_config(self.handle.window_id(), "g5_link_stop", [0.; 4]);
                     metal_frames.replace(None);
                     self.renderer.set_display_link_attached(false);
                 }
@@ -2768,7 +2760,6 @@ impl PlatformWindow for MacWindow {
         }
         if !matches!(&state.frame_source, FrameSource::View(_)) {
             state.stop_display_link();
-            gpui::fast_latency_config(state.handle.window_id(), "display_link_detached", [0.; 4]);
         }
         crate::fast::composition::any_immediate_ready(&state, state.handle.window_id())
     }
@@ -4207,29 +4198,10 @@ extern "C" fn display_layer(this: &AnyObject, _: Sel, _: *mut AnyObject) {
 }
 
 extern "C" fn step(view: *mut c_void) {
-    let arrival = if gpui::fast_latency_enabled() {
-        gpui::fast_latency_tick()
-    } else {
-        0
-    };
     let view = view as *mut AnyObject;
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
 
-    let native_tick = match &lock.frame_source {
-        FrameSource::View(source) => source.take_native_tick(),
-        FrameSource::Legacy(source) => source.take_native_tick(),
-        FrameSource::DisplayLink(Some(source)) => source.take_native_tick(),
-        _ => 0,
-    };
-    let _latency_callback = gpui::fast_latency_callback(
-        lock.handle.window_id(),
-        if native_tick > 0 {
-            native_tick
-        } else {
-            arrival
-        },
-    );
     if !lock.renderer.frame_ahead_ready()
         && !crate::fast::composition::overlay_ready(&lock, lock.handle.window_id())
     {
@@ -4263,15 +4235,9 @@ fn metal_frame(
     window_state: &Rc<Mutex<MacWindowState>>,
     update: &objc2_quartz_core::CAMetalDisplayLinkUpdate,
 ) {
-    let arrival = if gpui::fast_latency_enabled() {
-        gpui::fast_latency_tick()
-    } else {
-        0
-    };
     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
     let mut lock = window_state.lock();
     let latency_window = lock.handle.window_id();
-    let _latency_callback = gpui::fast_latency_callback(latency_window, arrival);
     let FrameSource::Metal(metal_frames) = &lock.frame_source else {
         return;
     };
@@ -4288,9 +4254,7 @@ fn metal_frame(
         return;
     };
     let drawable = update.drawable();
-    let latency_key = (&*drawable) as *const _ as *const () as usize as u64;
     if base_ready {
-        gpui_apple::latency_acquired(latency_window, &drawable);
         lock.renderer.set_frame_drawable(Some(drawable));
     }
     drop(lock);
@@ -4305,9 +4269,6 @@ fn metal_frame(
     // A frame with nothing to draw leaves its drawable unused; releasing it
     // lets the link hand it out again.
     let used_drawable = base_ready && lock.renderer.set_frame_drawable(None).is_none();
-    if base_ready && !used_drawable {
-        gpui::fast_latency_released(latency_window, latency_key);
-    }
     metal_frames.end_frame(used_drawable);
 }
 
@@ -4689,7 +4650,7 @@ async fn synthetic_drag(
     executor: BackgroundExecutor,
 ) {
     loop {
-        gpui::p24_drag_timer!(executor, Duration::from_millis(16));
+        executor.timer(Duration::from_millis(16)).await;
         let Some(window_state) = window_state.upgrade() else {
             break;
         };

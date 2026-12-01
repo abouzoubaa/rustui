@@ -8,7 +8,6 @@
 use super::{
     diagnosis::Trace,
     order_probe,
-    timing::{PlanStage, plan_stage},
 };
 use collections::HashMap;
 use gpui::{
@@ -867,7 +866,6 @@ pub(super) fn plan_traced(
     mut trace: Option<&mut Trace>,
     policy: &mut Policy,
 ) -> Option<Plan> {
-    plan_stage(PlanStage::FixedCompare);
     if let Ok(plan) = fixed::plan(old, new, view, trace.as_deref_mut(), policy) {
         return plan;
     }
@@ -881,7 +879,6 @@ fn general_plan(
     mut trace: Option<&mut Trace>,
     policy: &mut Policy,
 ) -> Option<Plan> {
-    plan_stage(PlanStage::MatchUnchanged);
     // The primitives that stayed as they were, as a multiset.
     // Intrusive index chains preserve first-to-last multiset pairing without
     // allocating one tiny Vec for every primitive in the previous frame.
@@ -907,14 +904,6 @@ fn general_plan(
     }
     let changed_new: Vec<usize> = (0..new.len()).filter(|i| stayed[*i].is_none()).collect();
     let changed_old: Vec<usize> = (0..old.len()).filter(|j| !old_kept[*j]).collect();
-    if let Some(trace) = trace.as_deref_mut() {
-        trace.route = "general";
-        trace.changed(
-            changed_old.iter().map(|&j| old[j].reach),
-            changed_new.iter().map(|&i| new[i].reach),
-        );
-    }
-    plan_stage(PlanStage::ScrollVote);
     // A scroll: changed primitives of the same shape vote on how far they moved.
     let mut by_shape: HashMap<_, Vec<usize>> = HashMap::default();
     for &j in &changed_old {
@@ -946,7 +935,6 @@ fn general_plan(
     if scroll.is_some() && policy.rejects_shift() {
         return None;
     }
-    plan_stage(PlanStage::PaintOrder);
     let mut orders: Vec<(u32, u32)> = stayed
         .iter()
         .enumerate()
@@ -955,9 +943,6 @@ fn general_plan(
 
     let Some(dy) = scroll else {
         if fractional && !votes.is_empty() {
-            if let Some(trace) = trace {
-                trace.reason = "fractional_motion";
-            }
             return None;
         }
         // No scroll: what changed is drawn again where it was and is.
@@ -967,10 +952,8 @@ fn general_plan(
             if order_probe::active() {
                 policy.witness = order_probe::find(old, new, &stayed);
             }
-            record_order_change(trace, &orders);
             return None;
         }
-        plan_stage(PlanStage::RectMerge);
         let areas = || {
             changed_old
                 .iter()
@@ -982,15 +965,13 @@ fn general_plan(
         }
         let damage = tidy(areas().collect(), &view);
         let total: f32 = damage.iter().map(Area::area).sum();
-        record_damage(trace, &damage, total, view);
-        plan_stage(PlanStage::BuildPlan);
+        record_damage(trace, &damage);
         return (total <= MAX_DAMAGE * view.area()).then(|| Plan {
             shift: None,
             damage,
         });
     };
 
-    plan_stage(PlanStage::ShiftMatch);
     // The scrolled clip: the masks of what moved by `dy`.
     let mut region: Option<Area> = None;
     for &i in &changed_new {
@@ -1003,15 +984,9 @@ fn general_plan(
         }
     }
     let Some(region) = region.map(|region| region.and(&view)) else {
-        if let Some(trace) = trace {
-            trace.reason = "no_shift_region";
-        }
         return None;
     };
     if region.is_empty() || !region.on_grid() || dy.abs() >= region.y1 - region.y0 {
-        if let Some(trace) = trace {
-            trace.reason = "invalid_shift_region";
-        }
         return None;
     }
     let region = region.pixels();
@@ -1052,19 +1027,12 @@ fn general_plan(
             moved_new[i] = true;
             moved_old[j] = true;
             orders.push((old[j].order, s.order));
-        } else if !candidates.is_empty()
-            && let Some(trace) = trace.as_deref_mut()
-        {
-            trace.coarse_rejections += 1;
         }
     }
-    plan_stage(PlanStage::PaintOrder);
     if !orders_agree(&mut orders) {
-        record_order_change(trace, &orders);
         return None;
     }
 
-    plan_stage(PlanStage::RectMerge);
     let mut damage = Vec::new();
     // The strip the scroll exposed.
     damage.push(if dy < 0.0 {
@@ -1124,42 +1092,19 @@ fn general_plan(
     }
     let damage = tidy(damage, &view);
     let total: f32 = damage.iter().map(Area::area).sum();
-    record_damage(trace, &damage, total, view);
-    plan_stage(PlanStage::BuildPlan);
+    record_damage(trace, &damage);
     (total <= MAX_DAMAGE * view.area()).then(|| Plan {
         shift: Some((from, to)),
         damage,
     })
 }
 
-fn record_damage(trace: Option<&mut Trace>, damage: &[Area], total: f32, view: Area) {
+fn record_damage(trace: Option<&mut Trace>, damage: &[Area]) {
     if let Some(trace) = trace {
         trace.damage(damage);
-        if total > MAX_DAMAGE * view.area() {
-            trace.reason = "area_rectangles";
-        }
     }
 }
 
-fn record_order_change(trace: Option<&mut Trace>, orders: &[(u32, u32)]) {
-    if let Some(trace) = trace {
-        trace.reason = "order_change";
-        let mut max_prior = (0, 0);
-        let mut max_current = (0, 0);
-        for &(old, new) in orders {
-            if old != max_current.0 && max_current.1 > max_prior.1 {
-                max_prior = max_current;
-            }
-            if max_prior.1 > new {
-                trace.order_conflict = Some([[max_prior.0, max_prior.1], [old, new]]);
-                break;
-            }
-            if old != max_current.0 || new > max_current.1 {
-                max_current = (old, new);
-            }
-        }
-    }
-}
 
 #[cfg(any(test, feature = "test-support"))]
 mod tests {

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import argparse
 import hashlib
 import json
 import sys
@@ -97,12 +98,12 @@ def compare_trees(
     return mismatches, file_count
 
 
-def verify_repository(root: Path) -> list[str]:
+def verify_repository(root: Path, fast_stack: Path | None = None) -> list[str]:
     errors: list[str] = []
     if (root / "patches/approved/fast/owned-fast-sources.json").exists():
         from refresh_owned_fast_sources import check_copies
         try:
-            check_copies(root, wired=True)
+            check_copies(root, wired=True, stack_path=fast_stack)
         except (OSError, ValueError, KeyError) as error:
             errors.append(str(error))
     for owned_relative, vendor_relative in OWNED_VENDOR_COPIES.items():
@@ -138,7 +139,9 @@ def verify_repository(root: Path) -> list[str]:
 
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    errors = verify_repository(root)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fast-stack", type=Path)
+    errors = verify_repository(root, parser.parse_args().fast_stack)
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)

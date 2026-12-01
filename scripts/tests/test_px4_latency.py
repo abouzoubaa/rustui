@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from recorder_fixture import recorder_source
 ROOT=Path(__file__).resolve().parents[2]
 TOOLCHAIN = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 sys.path.insert(0,str(ROOT/'scripts'))
@@ -13,7 +14,7 @@ from px4_latency import summarize
 
 class PX4Tests(unittest.TestCase):
     def test_real_mach_clock_scopes_and_unused_drawable_accounting(self):
-        source=(ROOT/'vendor/gpui-fast-0.1.14/src/fast/latency_breakdown.rs').read_text().split('fn flush()')[0]
+        source=recorder_source('latency_breakdown.rs').split('fn flush()')[0]
         harness='type WindowId=u64;\nmod trace {\n'+source+'''
 fn flush() {}
 pub fn exercise() {

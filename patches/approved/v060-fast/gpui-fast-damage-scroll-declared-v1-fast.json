@@ -1,0 +1,43 @@
+{
+  "name": "gpui-fast-damage-scroll-declared-v1-fast",
+  "patch": "gpui-fast-damage-scroll-declared-v1-fast.patch",
+  "patch_sha256": "ab1f88ae424d80b91fcff61cce6d969976393485368f8b3d32c000421939c3c9",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "108e28b6de7317f38b0e70dd400e9da3a979292d5bde1e21f821a726469c6b4e",
+      "post_sha256": "47036bcf86919dab406c7b6bded9614e17d13ae2ad742a0d86b646472adec6ed"
+    },
+    "vendor/gpui-fast-0.1.14/src/elements/uniform_list.rs": {
+      "pre_sha256": "7d39b154a783e3834fcc03ee579b51de0822622abe98c04797fb40402ade7587",
+      "post_sha256": "6eb3b0cbcda0f013bc94b84faef227133eb3b28b46e76082672abbd74cc9d43d"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/damage/replay.rs": {
+      "pre_sha256": "1bc91c15a355dcff29dfcd7a8a91c47fcf560e3fe7511c2d5dc15fddfdfe1944",
+      "post_sha256": "b429d1d18c38cb1c9a9a0e8496256ef7f7cf5847b1b386c8a7febea61b272341"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/damage/scroll.rs": {
+      "pre_sha256": "266477890ca7c72c7d8a6ac138e0720b855a2ee9cba52f91e53f4023409a4e67",
+      "post_sha256": "fd166c61a3aa51dd827be3638ab29abdc35a4d1e0a5860256e1b3b16d420683a"
+    },
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "ac94027eac5f3ba034b8530cc4c6a13a8f3e60930abcb5900fa036b64907c05d",
+      "post_sha256": "cc20b13f93c83b95ffe0799c721e881e944dfea7af347ba2a2adf2a636e7e549"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/frame/proof/scroll.rs": {
+      "pre_sha256": "091cbfba822f49acb6e66b44274193cbe2ccbc72d7d8d69288d1c7aa4e487307",
+      "post_sha256": "7d06e76d02b4fd1cb53d35a4688e7fa19ef73bf82b926c81fcea0b2ef4ef7632"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/plan/scroll.rs": {
+      "pre_sha256": "62f1427afa0e7adf570294b6d54ebc7cae124b4a0130a8b83727b6703a259ef4",
+      "post_sha256": "2069938230ded9cd5eefdccf26b7373efd690ee4272a2475c3609fa9fd646db0"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/plan/scroll_declared.rs": {
+      "pre_sha256": null,
+      "post_sha256": "57c2f1a4020a34dbed260a05dad5117b250020856d31f038e0847d2f5476e1fc"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/shift.rs": {
+      "pre_sha256": "55409a5e8e7c7a2f41d53385328d0064dbb55baad554aec4c468723e2f4de0d9",
+      "post_sha256": "db583b98202eb58627c407ba68df11d6547dd7b3ae4bf7aa2f7add626fa6e7a4"
+    }
+  }
+}

@@ -8,7 +8,7 @@
 use super::{
     inputs,
     plan::{self, Area, Sig},
-    retained::{self, Target},
+    retained::Target,
 };
 use crate::metal_renderer::{InstanceBindings, InstanceBufferWriter, MetalRenderer};
 use anyhow::{Context as _, Result};
@@ -188,7 +188,6 @@ impl State {
     }
     fn allocation_failed(&mut self, size: Size<DevicePixels>, failure: super::budget::Failure) {
         self.budget_handle().warn(failure);
-        super::fs_trace::cause(failure.reason.label());
         if self.verifying() {
             super::log::line(format_args!("RUSTUI_DAMAGE_CAPTURE_FAILED {failure}"));
         }
@@ -337,7 +336,6 @@ impl State {
                 ..Prepared::direct()
             };
         }
-        super::timing::plan_stage(super::timing::PlanStage::AtlasAndBackoff);
         let geometry = Geometry::new(size, scale, opaque);
         let previous_generation = self
             .snapshot
@@ -357,7 +355,6 @@ impl State {
         self.backoff.observe(geometry, uploads.tiles.is_none());
         if self.backoff.skipping() {
             cpu.reason = "backoff";
-            super::timing::plan_stage(super::timing::PlanStage::PrimeSnapshot);
             let tail = self.backoff.remaining == 1;
             // Retain metadata without hashing or planning. On the last skipped
             // frame, snapshot that scene for an adjacent-frame recovery probe;
@@ -395,7 +392,6 @@ impl State {
             if gpui::fast_scroll_shift_enabled() {
                 self.previous_large = false;
             }
-            super::timing::plan_stage(super::timing::PlanStage::PrimeSnapshot);
             cpu.reason = if uploads.tiles.is_none() && !gpui::fast_scroll_shift_enabled() {
                 "atlas_lost"
             } else {
@@ -442,7 +438,6 @@ impl State {
                 ..Prepared::direct()
             };
         }
-        super::timing::plan_stage(super::timing::PlanStage::SignatureCollection);
         self.cache.enable_from_env();
         let allocation_sample = super::allocation_probe::Sample::start("signatures");
         let signature_start = std::time::Instant::now();
@@ -494,7 +489,7 @@ impl State {
         {
             self.planner_calls += 1;
         }
-        let mut trace = super::diagnosis::Trace::start();
+        let mut trace = None;
         let mut policy = plan::Policy::metal();
         #[cfg(any(test, feature = "test-support"))]
         if self.disjoint_order_override {
@@ -505,7 +500,6 @@ impl State {
         });
         let prior = self.snapshot.as_ref().unwrap();
         let changed_rows = plan::scroll_declared::changed(prior.declared_scroll, declared_scroll);
-        super::timing::plan_stage(super::timing::PlanStage::FixedCompare);
         if gpui::fast_scroll_shift_enabled() {
             use plan::scroll::Decision;
             let decision = plan::scroll::plan(
@@ -546,18 +540,6 @@ impl State {
                     Decision::Planned(_) => (Mode::Retained, "prime", None),
                     Decision::NoMotion => unreachable!(),
                 };
-                if let Some(mut t) = trace {
-                    t.route = "scroll";
-                    t.reason = reason;
-                    if let Some(ref p) = scroll {
-                        t.damage(&p.damage);
-                    }
-                    t.emit(
-                        mode.label(),
-                        geometry.view(),
-                        scroll.as_ref().and_then(|p| p.bounds()),
-                    );
-                }
                 cpu.reason = reason;
                 cpu.plan_ms = plan_start.elapsed().as_secs_f64() * 1000.;
                 return Prepared {
@@ -616,7 +598,6 @@ impl State {
             }
         }
         cpu.plan_ms = plan_start.elapsed().as_secs_f64() * 1000.;
-        super::timing::plan_stage(super::timing::PlanStage::SelectMode);
         let order_identities =
             super::order_probe::active().then(|| super::order_probe::identities(scene));
         if let Some(witness) = policy.witness
@@ -635,14 +616,6 @@ impl State {
         let large = change.as_ref().is_none_or(|p| p.shift.is_some())
             || damage_box.is_some_and(|r| r.area() > plan::MAX_DAMAGE * geometry.view().area());
         let valid = self.target.as_ref().is_some_and(|t| t.valid);
-        let rejection = policy.reason.or_else(|| {
-            trace.as_ref().and_then(|_| match change.as_ref() {
-                Some(plan) if plan.shift.is_some() => Some("shift_unimplemented"),
-                Some(_) if large => Some("area_bounding_box"),
-                None => Some("no_plan"),
-                _ => None,
-            })
-        });
         let mode = match change {
             Some(p)
                 if p.shift.is_none()
@@ -664,14 +637,6 @@ impl State {
             _ => Mode::Retained,
         };
         cpu.reason = mode.label();
-        if let Some(mut trace) = trace {
-            if let Some(rejection) = rejection.filter(|_| trace.reason == "planned") {
-                trace.reason = rejection;
-            } else if !large && matches!(mode, Mode::Direct) {
-                trace.reason = "large_hysteresis";
-            }
-            trace.emit(mode.label(), geometry.view(), damage_box);
-        }
         Prepared {
             mode,
             verify_areas,
@@ -764,7 +729,6 @@ pub(crate) fn choose(renderer: &mut MetalRenderer, scene: &Scene) -> Prepared {
 }
 pub(crate) fn skip(renderer: &mut MetalRenderer, prepared: Prepared) {
     renderer.damage.complete(prepared, Mode::Same);
-    super::metrics::skipped();
 }
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn render(
@@ -810,28 +774,13 @@ pub(crate) fn render_with_instances(
             // A display-link drawable can predate a layer resize. Never reuse or
             // copy a differently sized retained target into it.
             state.invalidate();
-            super::fs_trace::cause("stale_drawable_size");
             prepared = Prepared::direct();
         }
         let mut mode = prepared.mode;
-        if let Mode::Partial(area) = mode
-            && super::area::enabled()
-        {
-            let epoch = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs_f64()
-                * 1000.;
-            super::log::line(format_args!(
-                "RUSTUI_G_R3_SCISSOR {epoch:.6} {} {} {} {} {} {}",
-                size.width.0, size.height.0, area.x0, area.y0, area.x1, area.y1
-            ));
-        }
         if mode != Mode::Direct && state.target.is_none() {
             match state.allocate(renderer, size) {
                 Ok(target) => {
                     state.target = Some(target);
-                    super::fs_trace::allocated();
                 }
                 Err(failure) => {
                     state.allocation_failed(size, failure);
@@ -1019,6 +968,8 @@ pub(crate) fn render_with_instances(
     result
 }
 
+#[cfg(any(test, feature = "test-support"))]
+use super::retained;
 #[cfg(any(test, feature = "test-support"))]
 mod proof;
 #[cfg(test)]

@@ -72,10 +72,7 @@ impl Path {
                             return sample;
                         }
                     } else {
-                        let window = fixture.handle.window_id();
-                        gpui::fast_latency_config(window, "p4_headless_worker_begin", [0.; 4]);
                         sample.record(|| assert!(scheduler.tick_background_only()));
-                        gpui::fast_latency_config(window, "p4_headless_worker_end", [0.; 4]);
                         background_ticks += 1;
                     }
                 }

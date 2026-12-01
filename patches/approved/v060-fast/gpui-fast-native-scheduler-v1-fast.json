@@ -1,0 +1,35 @@
+{
+  "name": "gpui-fast-native-scheduler-v1-fast",
+  "patch": "gpui-fast-native-scheduler-v1-fast.patch",
+  "patch_sha256": "1b6da981fd9ff92cc3ab2cd1055a57ffe2be10ae18799539954d90750c73012c",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "84692134f23d5ecd2e44ea5953b0bc549b49fdef564395a26e8b015758a0bc32",
+      "post_sha256": "731e4ee8a3a153d538cc60d5c4e920b6c5c9fcd070de49cbb9cfefe9e4b9ff5b"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/change_present.rs": {
+      "pre_sha256": "4f15efc596c8a23a884618744277227090d88f557e1fb15e9b33432a4bfca8dc",
+      "post_sha256": "7f96ac8dca6022d4490a676f38b42d48771de532b63a4ecc6517178adf4e1e20"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/edit_present.rs": {
+      "pre_sha256": "c3f7323aba1a4e5c8bad228c4f494163ff134cded8a198e27c71c4c2cdec0f83",
+      "post_sha256": "2887836809ea27763a48f21ad11420d9090c7567aa31925ac102c8e706ffeb6d"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/immediate_present.rs": {
+      "pre_sha256": "70e444b31bb2f849ee8460c1c80bb8eb307695ea453e5573d0f5c76b559cb26d",
+      "post_sha256": "da9e4cd513edc56048c7e864e8ac42cb83ae9faf5204c1d2524561ad7827b4b8"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/native_scheduler.rs": {
+      "pre_sha256": null,
+      "post_sha256": "4161d1e0e9a87991398a76c0be81b9b404aeff6092a522f7338f3440bda46bb8"
+    },
+    "vendor/gpui-fast-macos-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "a3b402c7b7d4b700befea21217afd7b02b972296e5dd400974ea6b9d84f1f785",
+      "post_sha256": "bc8a87ef9d3bed88837fea93b7850904dfe381d1bb0617b553c98bfe4e203c23"
+    },
+    "vendor/gpui-fast-macos-0.1.14/src/platform.rs": {
+      "pre_sha256": "2b81cb02ef131bb866857049f0d5b9efb3b9766c49031721bd7f556214199dc5",
+      "post_sha256": "8e995a525360af7dcce35f8240304e2eb22bb91256c39a21d16c77ff49188937"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "gpui-fast-g-r2d-view-generation-proof-v1-fast",
+  "patch": "gpui-fast-g-r2d-view-generation-proof-v1-fast.patch",
+  "patch_sha256": "806510fbb16fef5dfe7cc8e957750a4e9b670e34377cda6ea49d7997985d5983",
+  "files": {
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "fc6b398229b4aad25cc86842a0695a6d049b92b15a0c172fab368a4b976bbde7",
+      "post_sha256": "a9906df4d2f2a266abc4b4049d87672a5163268f56f1f0b2e8975044d89aaede"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/frame/proof.rs": {
+      "pre_sha256": "20c4d96557158d1841cdd1416c8d32de751a93eafde03735d0285cbae165b0ed",
+      "post_sha256": "32807f7ed8272e803c6781291894164d8c64cabaa8404c8aef695a157c774b9d"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/plan/cache.rs": {
+      "pre_sha256": "7832e88b419e0fbf150c1a93b73c6362e849e022702a98bb668f72301c9b5fe2",
+      "post_sha256": "62a93a76f9b87c104d3d49fef5a7f2eab1d6e589c99ac48f5568503defc9f594"
+    }
+  }
+}

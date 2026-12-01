@@ -16,11 +16,11 @@ from approved_single_source_patch import run as apply_single
 ROOT = Path(__file__).resolve().parents[1]
 PATCH_DIR = ROOT / "patches/approved/fast"
 STACK = PATCH_DIR / "fast-stack.json"
-DAMAGE_STACK = ROOT / "patches/candidate-fast-damage/damage-stack.json"
+DAMAGE_STACK = ROOT / "patches/approved/v060-fast/stack.json"
 
 
 def active_stack():
-    return DAMAGE_STACK if DAMAGE_STACK.exists() else STACK
+    return DAMAGE_STACK
 
 
 def stack_paths(stack_path):

@@ -17,7 +17,11 @@ pinned_cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 pinned_cargo test --workspace --lib --locked --offline
 
 # Isolate the diagnostic allocator and each scripted workload from the normal test suite.
-budget_sources="$repository_root/target/headstart/p3a/vendor"
-python3 scripts/check_work_budgets.py --prepare-allocator-sources "$budget_sources"
-pinned_cargo --config "source.vendored-sources.directory='$budget_sources'" test -p rustui-lab --lib --features p2-counters --no-run --locked --offline --message-format=json-render-diagnostics \
-  | python3 scripts/check_work_budgets.py --cargo-artifacts
+budget_fixture="$(mktemp -d "${TMPDIR:-/tmp}/rustui-work-budgets.XXXXXXXX")"
+trap 'rm -rf "$budget_fixture"' EXIT
+python3 scripts/stage_work_budget_fixture.py "$budget_fixture"
+(
+  export CARGO_TARGET_DIR="$(python3 -c 'import os; print(os.path.abspath(os.environ.get("CARGO_TARGET_DIR", "target/headstart")))')"
+  cd "$budget_fixture"
+  pinned_cargo --config "source.vendored-sources.directory='$budget_fixture/budget-vendor'" test -p rustui-lab --lib --features p2-counters --no-run --locked --offline --message-format=json-render-diagnostics
+) | python3 scripts/check_work_budgets.py --cargo-artifacts

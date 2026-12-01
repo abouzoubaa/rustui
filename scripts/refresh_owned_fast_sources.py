@@ -16,7 +16,7 @@ from apply_f0_fast_candidate_patch import run as apply_patch
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "patches/approved/fast/owned-fast-sources.json"
 WIRING = ROOT / "patches/approved/fast/owned-fast-path-wiring-v1.json"
-DAMAGE_STACK = ROOT / "patches/candidate-fast-damage/damage-stack.json"
+DAMAGE_STACK = ROOT / "patches/approved/v060-fast/stack.json"
 
 
 def source_images(copy, stack_path=None):

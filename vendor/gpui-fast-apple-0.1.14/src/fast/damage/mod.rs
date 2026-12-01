@@ -20,7 +20,6 @@ pub(crate) mod encode;
 
 mod diagnosis;
 
-pub(crate) mod timing;
 
 mod order_probe;
 
@@ -30,9 +29,6 @@ mod allocation_probe;
 
 mod ring;
 
-mod area;
 mod budget;
-pub(crate) mod copy_gpu;
-pub(crate) mod fs_trace;
 
 pub(crate) mod shift;

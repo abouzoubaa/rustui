@@ -1,0 +1,63 @@
+{
+  "name": "gpui-kit-first-frame-editor-reuse-v1-kit09",
+  "patch": "gpui-kit-first-frame-editor-reuse-v1-kit09.patch",
+  "patch_sha256": "a9c520c87ddf26b5f207d8705c229bc7a2211b6211b8bcd5e7e1670a05a45812",
+  "files": {
+    "crates/rustui-gpui-base/.cargo-checksum.json": {
+      "pre_sha256": "be69e7c8510ae9817615027da938d70f9f138ba5fb3f93a1d19ef7cabeb1e900",
+      "post_sha256": "bcdd7e043f3d8fe12cfb096f0d8e4f7066d4a7843142b917ac30259fe6704111"
+    },
+    "crates/rustui-gpui-base/src/input/base/element.rs": {
+      "pre_sha256": "3e36c089ccf85661342a39de167a4adbf3116d0b7f8740762cd0282cf13bb74c",
+      "post_sha256": "a734d7d866de7649170f2a58c371b3f891e00755c11e94aa201b53d2ec32f1b4"
+    },
+    "crates/rustui-gpui-base/src/input/base/state.rs": {
+      "pre_sha256": "a7857c111a3bdbf3d1d3b27cb53eeef119b940d64381dc2b451fff72d01e5351",
+      "post_sha256": "e80b410d95d03d2da3ccea383ef9ddbb91fc8fa1b0da6dfec4a6e19d1090737a"
+    },
+    "crates/rustui-gpui-base/src/input/editor/display_map/text_wrapper.rs": {
+      "pre_sha256": "ea5da954489d026d2cf9bc49a711bdf5c66ec92a7253ae68d079d954caefbb45",
+      "post_sha256": "5549db189818eb008b468f1fc3feae07ef8a8a3d0f0b187d2ed9650d4079e97a"
+    },
+    "crates/rustui-gpui-base/src/input/mod.rs": {
+      "pre_sha256": "63d3e6aea069fe81e9ad7eef6365bc433c526bba2c91ed787f8fb37ce9f8433b",
+      "post_sha256": "894b95ab40ff9ea9e1e793d2c4d08362aaff73dffacf398f225cb692ed61c0f4"
+    },
+    "crates/rustui-gpui-component/.cargo-checksum.json": {
+      "pre_sha256": "ffbed07465056c5124412504a0855ecc668dc7a7970d876f257563578b3d5cdf",
+      "post_sha256": "ca1b482e8ee6e0fbc97ab63ef0ee08f3e96490430247f3f903cb37c32f686130"
+    },
+    "crates/rustui-gpui-component/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "c0492486c4e7246f747e3b3cc93e3a7510ed82007df8e75530acfb011feb94d1",
+      "post_sha256": "8cd84bacb5bebd92e80a81361270263611e6ea8acd6e80be499244ee9fba1504"
+    },
+    "vendor/gpui-base-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "be69e7c8510ae9817615027da938d70f9f138ba5fb3f93a1d19ef7cabeb1e900",
+      "post_sha256": "bcdd7e043f3d8fe12cfb096f0d8e4f7066d4a7843142b917ac30259fe6704111"
+    },
+    "vendor/gpui-base-0.9.1/src/input/base/element.rs": {
+      "pre_sha256": "3e36c089ccf85661342a39de167a4adbf3116d0b7f8740762cd0282cf13bb74c",
+      "post_sha256": "a734d7d866de7649170f2a58c371b3f891e00755c11e94aa201b53d2ec32f1b4"
+    },
+    "vendor/gpui-base-0.9.1/src/input/base/state.rs": {
+      "pre_sha256": "a7857c111a3bdbf3d1d3b27cb53eeef119b940d64381dc2b451fff72d01e5351",
+      "post_sha256": "e80b410d95d03d2da3ccea383ef9ddbb91fc8fa1b0da6dfec4a6e19d1090737a"
+    },
+    "vendor/gpui-base-0.9.1/src/input/editor/display_map/text_wrapper.rs": {
+      "pre_sha256": "ea5da954489d026d2cf9bc49a711bdf5c66ec92a7253ae68d079d954caefbb45",
+      "post_sha256": "5549db189818eb008b468f1fc3feae07ef8a8a3d0f0b187d2ed9650d4079e97a"
+    },
+    "vendor/gpui-base-0.9.1/src/input/mod.rs": {
+      "pre_sha256": "63d3e6aea069fe81e9ad7eef6365bc433c526bba2c91ed787f8fb37ce9f8433b",
+      "post_sha256": "894b95ab40ff9ea9e1e793d2c4d08362aaff73dffacf398f225cb692ed61c0f4"
+    },
+    "vendor/gpui-component-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "ffbed07465056c5124412504a0855ecc668dc7a7970d876f257563578b3d5cdf",
+      "post_sha256": "ca1b482e8ee6e0fbc97ab63ef0ee08f3e96490430247f3f903cb37c32f686130"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "c0492486c4e7246f747e3b3cc93e3a7510ed82007df8e75530acfb011feb94d1",
+      "post_sha256": "8cd84bacb5bebd92e80a81361270263611e6ea8acd6e80be499244ee9fba1504"
+    }
+  }
+}

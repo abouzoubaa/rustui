@@ -48,6 +48,23 @@ class KitCandidateCheckTests(unittest.TestCase):
         self.write(self.source, b"new\n")
         self.write(self.created, b"created\n")
 
+    def test_approved_extension_replays_against_catalog_and_rejects_candidate_paths(self):
+        self.candidate()
+        directory = self.root / "patches/approved/extension"
+        directory.mkdir(parents=True)
+        for source in (self.manifest, self.manifest.with_suffix(".patch")):
+            (directory / source.name).write_bytes(source.read_bytes())
+        index = directory / "stack.json"
+        index.write_text(json.dumps({"patches": [self.manifest.name]}))
+        self.stack["extension_stack"] = "extension/stack.json"
+        check_postimages(self.stack, self.root)
+        self.write(self.created, b"tampered")
+        with self.assertRaisesRegex(RuntimeError, "postimage mismatch"):
+            check_postimages(self.stack, self.root)
+        index.write_text(json.dumps({"patches": ["../../proposed/example.json"]}))
+        with self.assertRaisesRegex(ValueError, "outside approved directory"):
+            check_postimages(self.stack, self.root)
+
     def test_original_approved_state_still_passes(self):
         check_postimages(self.stack, self.root)
 

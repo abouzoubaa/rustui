@@ -22,7 +22,6 @@ impl Window {
         let handle = self.window_handle();
         cx.fast_defer_before_effects(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
-                crate::fast_latency_config(handle.window_id(), "g53_edit_frame", [0.; 4]);
                 crate::fast::immediate_present::try_draw(window, cx);
             });
         });

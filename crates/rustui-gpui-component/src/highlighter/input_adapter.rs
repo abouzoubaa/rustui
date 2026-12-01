@@ -135,10 +135,6 @@ impl TreeSitterInputHighlighter {
                     return;
                 }
 
-                let fold_stats = cache
-                    .as_ref()
-                    .and_then(|cache| cache.folds.as_ref())
-                    .map(|f| (f.visited, f.ranges.len()));
                 highlighter
                     .borrow_mut()
                     .apply_background_tree(tree, &text_for_apply, injections);
@@ -151,30 +147,7 @@ impl TreeSitterInputHighlighter {
                     });
                     return;
                 }
-                let _ = entity.update_in(cx, |state, window, cx| {
-                    if let Some(trace) = cache
-                        .as_ref()
-                        .and_then(|cache| cache.proof.as_ref())
-                        .and_then(|proof| proof.trace)
-                    {
-                        gpui::fast_latency_config(
-                            window.window_handle().window_id(),
-                            "g59_injection",
-                            [
-                                trace.failures as f64,
-                                trace.run as u8 as f64,
-                                trace.query_ms,
-                                trace.worker_thread as f64,
-                            ],
-                        );
-                    }
-                    if let Some((visited, ranges)) = fold_stats {
-                        gpui::fast_latency_config(
-                            window.window_handle().window_id(),
-                            "g53_fold_cache",
-                            [visited as f64, ranges as f64, 0., 0.],
-                        );
-                    }
+                let _ = entity.update_in(cx, |state, _window, cx| {
                     let actual_visible = state
                         .highlighter_visible_range()
                         .unwrap_or_else(|| visible_for_apply.clone());
@@ -184,24 +157,6 @@ impl TreeSitterInputHighlighter {
                     let visible_changed = cache.as_ref().is_some_and(|cache| {
                         Some(cache.matches(actual_visible.clone(), &[])) != before
                     });
-                    gpui::fast_latency_config(
-                        window.window_handle().window_id(),
-                        "g53_highlight_applied",
-                        [text_for_apply.len() as f64, 0., 0., 0.],
-                    );
-                    gpui::fast_latency_config(
-                        window.window_handle().window_id(),
-                        "g53_colour_effect",
-                        [
-                            visible_changed as u8 as f64,
-                            actual_visible.start as f64,
-                            actual_visible.end as f64,
-                            0.,
-                        ],
-                    );
-                    if visible_changed {
-                        gpui::fast_note_frame_cause(window.window_handle().window_id(), 4);
-                    }
                     let _wake = gpui::fast_wake_cause(4);
                     state.apply_highlighter_fold_candidates_quiet(folds, visible_changed, cx);
                 });

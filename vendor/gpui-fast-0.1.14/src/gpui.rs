@@ -38,10 +38,6 @@ mod element;
 mod elements;
 mod executor;
 mod fast;
-#[cfg(feature = "test-support")]
-#[doc(hidden)]
-#[path = "fast/p2_work.rs"]
-pub mod p2_work;
 mod geometry;
 mod gestures;
 mod global;
@@ -140,9 +136,6 @@ pub use fast::dynamic_textures::{
     DynamicTexture, DynamicTextureId, DynamicTexturePlatform, set_dynamic_texture_platform,
 };
 #[doc(hidden)]
-pub use fast::input_latency::{
-    FastInputStamp, FastPresentTag, fast_frame_presented, fast_frame_reason, fast_present_tag,
-};
 pub use fast::layers::scene::{
     LAYER_TILE_TEXTURE_BASE, LayerContent, LayerFrame, LayerKey, SceneLayers, TileCoord,
     decode_layer_tile, layer_tile_id, layer_tile_texture_id,
@@ -385,14 +378,8 @@ pub struct GpuSpecs {
 }
 
 #[doc(hidden)]
-pub use fast::latency_breakdown::{
-    FastLatencyCallback, FastLatencyCommit, FastLatencyDrawable, FastLatencyFrame,
-    fast_latency_acquired, fast_latency_callback, fast_latency_command, fast_latency_committed,
-    fast_latency_completed, fast_latency_config, fast_latency_displayed, fast_latency_enabled,
-    fast_latency_frame, fast_latency_released, fast_latency_tick,
-};
+pub use fast::latency_breakdown::fast_latency_tick;
 
-#[doc(hidden)]
 #[doc(hidden)]
 pub use fast::edit_present::fast_draw_first_enabled;
 pub use fast::immediate_present::{
@@ -416,7 +403,7 @@ pub use fast::frame_pacing::{
 
 #[doc(hidden)]
 pub use fast::change_present::{
-    fast_any_change_enabled, fast_coalesce_enabled, fast_note_frame_cause, fast_surface_admit,
+    fast_any_change_enabled, fast_coalesce_enabled, fast_surface_admit,
     fast_surface_build_admit, fast_surface_submitted, fast_refresh_slot_generation, fast_refresh_slot_observe,
     fast_refresh_slot_requested, fast_refresh_slot_reset, fast_refresh_slot_source,
 };
@@ -424,13 +411,3 @@ pub use fast::change_present::{
 #[path = "fast/g5_profile.rs"]
 mod g5_profile;
 pub use g5_profile::fast_g5_profile_enabled;
-
-/// Record a full syntax pass in an instrumented build.
-#[doc(hidden)]
-#[cfg(feature = "test-support")]
-#[macro_export]
-macro_rules! p3_full_syntax { ($injection:expr) => { $crate::p2_work::note_full_syntax($injection) }; }
-#[doc(hidden)]
-#[cfg(not(feature = "test-support"))]
-#[macro_export]
-macro_rules! p3_full_syntax { ($injection:expr) => {}; }

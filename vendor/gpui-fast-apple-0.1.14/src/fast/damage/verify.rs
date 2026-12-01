@@ -110,7 +110,6 @@ impl Readback {
 
 pub(crate) struct History {
     scrolls: Vec<gpui::FastScrollViewport>,
-    declarations: Vec<super::area::Decl>,
     reference: Readback,
     signatures: Vec<super::plan::Sig>,
     generation: u64,
@@ -175,7 +174,6 @@ pub(crate) fn schedule(
         .damage_uploads(previous.as_ref().map_or(0, |h| h.generation));
     let mut prior = None;
     let mut shifted_prior = None;
-    let declarations = super::area::snapshot(scene);
     let height = output.height();
     if let Some(tiles) = uploads.tiles {
         if let Some(full) = super::plan::signatures(scene, &tiles, &super::inputs::dynamic) {
@@ -222,21 +220,11 @@ pub(crate) fn schedule(
                     if let Some(diff) = diff {
                         super::metrics::declared_diff(diff.damage.len());
                     }
-                    let area = super::area::enabled().then(|| {
-                        super::area::declared(
-                            &old.declarations,
-                            &declarations,
-                            scene,
-                            width,
-                            height,
-                        )
-                    });
-                    prior = Some((old.reference, allowed, area));
+                    prior = Some((old.reference, allowed));
                 }
             }
             *history = Some(History {
                 scrolls: scene.fast_scroll_viewports().to_vec(),
-                declarations,
                 reference: expected.clone(),
                 signatures: full,
                 generation: uploads.generation,
@@ -262,20 +250,8 @@ pub(crate) fn schedule(
                 }) {
                     status.mismatch("scroll_declared_outside", x, y);
                 } else if let Some((x, y)) =
-                    prior.as_ref().and_then(|(old, permitted, declared)| {
+                    prior.as_ref().and_then(|(old, permitted)| {
                         let old = old.pixels();
-                        if let Some(area) = declared
-                            && let Mode::Partial(scissor) = mode
-                        {
-                            super::area::emit(
-                                &old,
-                                &reference,
-                                *area,
-                                scissor.area() as usize,
-                                width,
-                                height,
-                            );
-                        }
                         changed_outside(&old, &reference, width, permitted)
                     })
                 {
@@ -283,7 +259,6 @@ pub(crate) fn schedule(
                 } else if let Some((x, y)) = first_mismatch(&actual.pixels(), &reference, width) {
                     status.mismatch(mode.label(), x, y);
                 } else {
-                    super::metrics::verified(mode.label());
                 }
             }
             let _ = lifetime.take();

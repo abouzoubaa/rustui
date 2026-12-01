@@ -55,7 +55,6 @@ impl Pipelines {
         size: Size<DevicePixels>,
         sample_partial: bool,
     ) -> Result<()> {
-        let started = super::timing::close_cpu().then(std::time::Instant::now);
         anyhow::ensure!(
             source.width() == target.width() && source.height() == target.height(),
             "damage copy dimensions differ"
@@ -70,13 +69,9 @@ impl Pipelines {
         encoder.setRenderPipelineState(&self.copy);
         unsafe {
             encoder.setFragmentTexture_atIndex(Some(source), 0);
-            crate::fast::input_gpu_metrics::draw_call();
             encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
         }
         encoder.endEncoding();
-        if let Some(started) = started {
-            super::timing::copy_encoded(started);
-        }
         Ok(())
     }
     pub(crate) fn clear(
@@ -120,7 +115,6 @@ impl Pipelines {
                 std::mem::size_of_val(&color),
                 0,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
         }
     }

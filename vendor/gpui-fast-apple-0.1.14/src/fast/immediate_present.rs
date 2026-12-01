@@ -7,7 +7,6 @@ use std::{
     collections::HashMap,
     ptr::NonNull,
     sync::{Arc, Mutex, OnceLock},
-    time::Instant,
 };
 #[derive(Default)]
 struct Pool {
@@ -39,7 +38,7 @@ pub(crate) struct State(Option<Arc<Mutex<Pool>>>);
 impl Default for State {
     fn default() -> Self {
         Self(
-            (gpui::fast_immediate_enabled() || gpui::fast_latency_enabled())
+            gpui::fast_immediate_enabled()
                 .then(|| Arc::new(Mutex::new(Pool::default()))),
         )
     }
@@ -145,20 +144,6 @@ impl State {
             }
         }
     }
-    pub(crate) fn report(&self, layer: &CAMetalLayer) {
-        if let Some(frame) = gpui::fast_latency_frame() {
-            gpui::fast_latency_config(
-                frame.window(),
-                "g5_queue",
-                [
-                    self.count() as f64,
-                    layer.maximumDrawableCount() as f64,
-                    gpui::fast_immediate_active() as u8 as f64,
-                    0.,
-                ],
-            );
-        }
-    }
     pub(crate) fn count(&self) -> usize {
         self.0.as_ref().map_or(0, |s| s.lock().unwrap().live.len())
     }
@@ -181,21 +166,8 @@ pub(crate) fn next_drawable(
     state: &State,
     display_link_attached: bool,
 ) -> Option<objc2::rc::Retained<ProtocolObject<dyn CAMetalDrawable>>> {
-    let active = gpui::fast_immediate_active();
     let count = state.count();
     let limit = layer.maximumDrawableCount();
-    if let Some(frame) = gpui::fast_latency_frame() {
-        gpui::fast_latency_config(
-            frame.window(),
-            "g5_acquire_start",
-            [
-                count as f64,
-                limit as f64,
-                active as u8 as f64,
-                display_link_attached as u8 as f64,
-            ],
-        );
-    }
     // Acquisitions run on the renderer's foreground thread; background handlers
     // can only release slots. Check again here, immediately before the API call.
     if !crate::fast::present_order::acquisition_allowed(
@@ -206,28 +178,7 @@ pub(crate) fn next_drawable(
     ) {
         return None;
     }
-    let start = (gpui::fast_latency_enabled()
-        || gpui::fast_immediate_enabled()
-        || crate::fast::damage::timing::close_cpu())
-    .then(Instant::now);
     let drawable = layer.nextDrawable();
-    if crate::fast::damage::timing::close_cpu()
-        && let Some(s) = start
-    {
-        crate::fast::damage::timing::acquired(s);
-    }
-    if let (Some(start), Some(frame)) = (start, gpui::fast_latency_frame()) {
-        gpui::fast_latency_config(
-            frame.window(),
-            "next_drawable",
-            [
-                start.elapsed().as_secs_f64() * 1000.,
-                count as f64,
-                limit as f64,
-                active as u8 as f64,
-            ],
-        );
-    }
     if let Some(d) = &drawable {
         state.track(d);
     }

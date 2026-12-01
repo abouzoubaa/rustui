@@ -1,0 +1,23 @@
+{
+  "name": "gpui-fast-buffered-frame-recorder-v1-fast",
+  "patch": "gpui-fast-buffered-frame-recorder-v1-fast.patch",
+  "patch_sha256": "57ad488326b7885c3d64e735b4a2243164a0897c5307d82316c6e8b27a5f6dec",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "d5d59e582a90e4036f71082476307e534d0a1f26cfb822c4914def835d8d985b",
+      "post_sha256": "78afefe5ebb783b203c6c04719da3f8a291dbbe3de7a1f63e29e70feb431cd58"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/frame_recorder.rs": {
+      "pre_sha256": null,
+      "post_sha256": "a924b269e0fdf9a965575a5bdf3707a2c64000355e8c10f2e974fba2dc7fda4f"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/mod.rs": {
+      "pre_sha256": "b56ca2c1d9b1757684925c1b290045e2444838de4c21ec00fe59b4d9873f7711",
+      "post_sha256": "f5d82acf60c234f58ea7cb10b7376add7b5ea3ae46139d64b66c168179b2c1f7"
+    },
+    "vendor/gpui-fast-0.1.14/src/window.rs": {
+      "pre_sha256": "1b19ac8f8c24bcd307031b73295f5663039bb00cc5efd28d24a6e868ee7be12e",
+      "post_sha256": "1313fdebd56670f101dc6088ca7f7e1c9134ad7fc922cadc5f3ee29218cc63ab"
+    }
+  }
+}

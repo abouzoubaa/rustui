@@ -26,22 +26,12 @@ pub(super) fn plan(
             damage.extend([old.reach, new.reach]);
         }
     }
-    super::plan_stage(super::PlanStage::RectMerge);
-    let trace = trace.map(|trace| {
-        trace.route = "fixed";
-        trace.changed(
-            damage.iter().step_by(2).copied(),
-            damage.iter().skip(1).step_by(2).copied(),
-        );
-        trace
-    });
     if policy.rejects_area(damage.iter().copied(), view) {
         return Ok(None);
     }
     let damage = tidy(damage, &view);
     let total: f32 = damage.iter().map(Area::area).sum();
-    record_damage(trace, &damage, total, view);
-    super::plan_stage(super::PlanStage::BuildPlan);
+    record_damage(trace, &damage);
     Ok((total <= MAX_DAMAGE * view.area()).then(|| Plan {
         shift: None,
         damage,

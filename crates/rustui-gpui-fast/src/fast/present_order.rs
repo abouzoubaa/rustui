@@ -74,11 +74,7 @@ pub(crate) fn present_scope(window: WindowId) -> OrderScope {
         let s = s.lock().unwrap();
         (
             window,
-            if crate::fast::input_latency::enabled() {
-                crate::fast_present_tag().map_or(0, |tag| tag.fast_version())
-            } else {
-                s.painted
-            },
+            s.painted,
         )
     });
     OrderScope(ORDER_FRAME.with(|f| f.replace(next)))

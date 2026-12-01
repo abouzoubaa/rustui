@@ -42,7 +42,7 @@ fn blit(
         !std::ptr::eq(&**source, &**dest),
         "aliased retained scroll surfaces"
     );
-    let encoder = super::copy_gpu::blit(command).context("creating scroll blit encoder")?;
+    let encoder = command.blitCommandEncoder().context("creating scroll blit encoder")?;
     for &(from, to) in copies {
         let origin = |r: Area| MTLOrigin {
             x: r.x0 as usize,
@@ -151,8 +151,6 @@ pub(super) fn render(
         .command_queue
         .commandBuffer()
         .context("creating retained scroll command")?;
-    let mut pass_counts = [0; 3];
-    let gpu = super::copy_gpu::ShiftProbe::new(mode == Mode::Shift);
     let _restore = Restore(ACTIVE.replace(Some((next.texture.clone(), cmd.clone()))));
     if mode == Mode::Retained {
         renderer.render_frame(scene, &next.texture, size)?;
@@ -177,17 +175,6 @@ pub(super) fn render(
             &[]
         };
         for &area in rects {
-            let mut phase_index = 1;
-            if gpu.active() {
-                if let Some(plan) = plan {
-                    if plan.exposed.iter().any(|e| area.and(e) == area) {
-                        phase_index = 0;
-                    } else if plan.exposed.iter().any(|e| !area.and(e).is_empty()) {
-                        phase_index = 2;
-                    }
-                }
-                gpu.phase(["exposed", "other", "mixed"][phase_index]);
-            }
             let scope = partial::Scope::new(
                 next.texture.clone(),
                 area,
@@ -204,12 +191,8 @@ pub(super) fn render(
             renderer.render_frame(sub, &next.texture, size)?;
             let encoders = scope.finish().encoders;
             ensure!(encoders > 0, "missing scroll repair encoder");
-            if gpu.active() {
-                pass_counts[phase_index] += encoders;
-            }
         }
     }
-    gpu.phase("present_copy");
     renderer.damage_pipelines.copy(
         &cmd,
         &next.texture,
@@ -217,7 +200,6 @@ pub(super) fn render(
         size,
         matches!(mode, Mode::Partial(_) | Mode::Shift),
     )?;
-    gpu.finish(&cmd, pass_counts);
     next.valid = true;
     Ok(cmd)
 }

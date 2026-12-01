@@ -1,0 +1,15 @@
+{
+  "name": "gpui-fast-standalone-present-order-v1-fast",
+  "patch": "gpui-fast-standalone-present-order-v1-fast.patch",
+  "patch_sha256": "29b50853dc558bdd89df7e8d9a64d561fb4bfd93f26fd471fbb6bc22b04feb3f",
+  "files": {
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "cc20b13f93c83b95ffe0799c721e881e944dfea7af347ba2a2adf2a636e7e549",
+      "post_sha256": "9d2971fcaab844e266f71dd201ece6ce02890928de743be2704e0386d2515a5f"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/present_order.rs": {
+      "pre_sha256": "071486c05abe4db6e5a2ccb06a3ee83fbf4fd778fdab6cf63bee6fcdfdec716d",
+      "post_sha256": "76bdde45888585afd1fa4677fcf3df688343a7f5a70ce709a7e4421b4d5ffa2b"
+    }
+  }
+}

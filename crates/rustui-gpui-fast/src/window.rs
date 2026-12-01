@@ -178,7 +178,6 @@ impl WindowInvalidator {
                 "notify",
                 crate::fast::native_scheduler::cause(),
             );
-            crate::fast::latency_breakdown::requested(inner.window_id);
             inner.dirty = true;
             let waker = became_dirty.then(|| inner.platform_waker.clone()).flatten();
             #[cfg(feature = "profiler")]
@@ -213,7 +212,6 @@ impl WindowInvalidator {
         let became_dirty = dirty && !inner.dirty;
         inner.dirty = dirty;
         if dirty {
-            crate::fast::latency_breakdown::requested(inner.window_id);
             inner.update_count += 1;
         }
         #[cfg(feature = "profiler")]
@@ -3921,10 +3919,6 @@ impl Window {
     /// the contents of the new [`Scene`], use [`Self::present`].
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
-        #[cfg(feature = "test-support")]
-        crate::p2_work::frame();
-        crate::fast::change_present::drawn(self.handle.window_id());
-        crate::fast::latency_breakdown::draw(self.handle.window_id());
         let f0_frame = f0_frame_start();
         let f0_setup = f0_phase_start();
         // Drain every draw in profiler builds so a previous frame's
@@ -4093,7 +4087,6 @@ impl Window {
         // Exit the scope to obtain the arena-clear token this draw owes; the
         // scope's teardown itself happens in `ElementArenaScope::drop`.
         f0_frame_record(self.handle.window_id(), "draw", f0_frame);
-        crate::fast::native_budget::draw_end(self);
         arena_scope.exit(&cx.element_arena)
     }
 
@@ -4125,9 +4118,6 @@ impl Window {
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
-        let _breakdown = crate::fast::latency_breakdown::present_scope(self.handle.window_id());
-        let _input_presentation =
-            crate::fast::input_latency::present_scope(self.handle.window_id());
         let _order = crate::fast::present_order::present_scope(self.handle.window_id());
         crate::fast::composition::present(self);
         #[cfg(feature = "profiler")]
@@ -4301,9 +4291,7 @@ impl Window {
         self.paint_inspector_hitbox(cx);
         crate::fast::stats::FramePhaseTimes::end_paint(&mut self.fast_layout.phase_times);
         f0_frame_record(self.handle.window_id(), "paint", f0_paint);
-        crate::fast::native_budget::paint(self);
         crate::fast::present_order::painted(self.handle.window_id());
-        crate::fast::input_latency::painted(self.handle.window_id());
 
         #[cfg(feature = "profiler")]
         self.window_profiler
@@ -6181,7 +6169,6 @@ impl Window {
     /// Dispatch a mouse, keyboard, or touch event on the window.
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
-        let native_budget = crate::fast::native_budget::begin(self, &event);
         crate::fast::frame_pacing::input(self.handle.window_id(), &event);
         crate::fast::immediate_present::before_input(self, cx);
         #[cfg(feature = "profiler")]
@@ -6355,7 +6342,6 @@ impl Window {
         // is the last chance for drag listeners to see the pointer leave and reset their state.
         self.promote_external_drag_to_platform(&event, cx);
 
-        crate::fast::native_budget::end(self, native_budget);
         crate::fast::immediate_present::after_input(self, cx);
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
         if caused_invalidation {

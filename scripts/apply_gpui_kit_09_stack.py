@@ -129,21 +129,46 @@ def check_images(root: Path, expected: dict, prefixes: set):
             raise RuntimeError(f"Kit 0.9 postimage mismatch: {name}")
 
 
+def approved_extensions(stack, root):
+    from check_fast_patch_stack import load_manifests
+
+    name = stack.get("extension_stack")
+    if not name:
+        return []
+    directory = (root / "patches/approved").resolve()
+    path = (directory / name).resolve()
+    if not path.is_relative_to(directory):
+        raise ValueError(f"Kit extension outside approved directory: {name}")
+    index = json.loads(path.read_bytes())
+    if "base_stack" in index:
+        raise ValueError("Kit extension must anchor directly to the approved Kit catalog")
+    for entry in index["patches"]:
+        manifest = (path.parent / entry).resolve()
+        if not manifest.is_relative_to(directory):
+            raise ValueError(f"Kit manifest outside approved directory: {entry}")
+        patch = json.loads(manifest.read_bytes())["patch"]
+        if not (manifest.parent / patch).resolve().is_relative_to(directory):
+            raise ValueError(f"Kit patch outside approved directory: {patch}")
+    entries, _ = load_manifests(path)
+    return [(manifest, files) for manifest, _, files in entries]
+
+
 def check_postimages(stack: dict, root: Path = ROOT, candidate_stack: Path | None = None) -> None:
     """Default: approved bytes only. Candidates require an explicit integration option."""
     root = root.resolve()
     approved, anchors, prefixes = approved_images(stack, root)
-    if candidate_stack is None:
+    from apply_f0_fast_candidate_patch import run as apply_candidate
+    from check_fast_patch_stack import load_manifests
+
+    candidates = approved_extensions(stack, root)
+    if candidate_stack is not None:
+        path = (root / candidate_stack).resolve()
+        entries, _ = load_manifests(path)
+        candidates.extend((manifest, files) for manifest, _, files in entries
+                          if not manifest.resolve().is_relative_to(root / "patches/approved"))
+    if not candidates:
         check_images(root, approved, prefixes)
         return
-    from check_fast_patch_stack import load_manifests
-    from apply_f0_fast_candidate_patch import run as apply_candidate
-    candidate_stack = Path(candidate_stack)
-    if not candidate_stack.is_absolute():
-        candidate_stack = root / candidate_stack
-    entries, _ = load_manifests(candidate_stack)
-    candidates = [(path, files) for path, _, files in entries
-                  if not path.is_relative_to(root / "patches/approved")]
     names = {name for _, files in candidates for name in files}
     for name in names:
         if Path(name).is_absolute() or ".." in Path(name).parts:
@@ -203,7 +228,7 @@ def check_postimages(stack: dict, root: Path = ROOT, candidate_stack: Path | Non
         for name, data in baseline.items():
             if image_bytes(fixture, name) != data:
                 raise RuntimeError(f"Kit candidate reverse differs from approved bytes/absence: {name}")
-    print("Kit explicit candidate chain: Cargo anchors, post-hashes and exact approved reverse=PASS")
+    print("Kit patch chain: Cargo anchors, post-hashes and exact approved reverse=PASS")
 
 
 def operate(action: str, candidate_stack: Path | None = None) -> None:
@@ -212,6 +237,13 @@ def operate(action: str, candidate_stack: Path | None = None) -> None:
         check_postimages(stack, candidate_stack=candidate_stack)
         print(f"Kit 0.9 approved patches={len(stack['patches'])}; files={len(stack['files'])}; " + ("approved baseline + explicit candidates=PASS" if candidate_stack is not None else "approved-only state=PASS"))
         return
+
+    from apply_f0_fast_candidate_patch import run as apply_extension
+    extensions = approved_extensions(stack, ROOT)
+    if action == "--reverse":
+        check_postimages(stack)
+        for manifest, _ in reversed(extensions):
+            apply_extension(manifest, action, ROOT)
 
     entries = list(reversed(stack["patches"])) if action == "--reverse" else stack["patches"]
     for entry in entries:
@@ -229,6 +261,10 @@ def operate(action: str, candidate_stack: Path | None = None) -> None:
             if sha(ROOT / target) != hashes[result_key]:
                 raise RuntimeError(f"{action} result mismatch: {target}")
     refreshed = refresh_mirrors(stack)
+    if action == "--apply":
+        for manifest, _ in extensions:
+            apply_extension(manifest, action, ROOT)
+        check_postimages(stack)
     print(f"Kit 0.9 approved patches={len(entries)}; action={action}; hashes=PASS; mirrors refreshed={refreshed}")
 
 

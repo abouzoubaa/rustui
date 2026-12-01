@@ -13,7 +13,10 @@ def integration_body(source: str, candidate_stack: Path) -> str:
     approved = "python3 scripts/apply_gpui_kit_09_stack.py --check"
     if body.count(approved) != 1:
         raise ValueError("source verifier changed; expected exactly one approved Kit check")
-    return body.replace(approved, approved + " --candidate-stack " + shlex.quote(str(candidate_stack)), 1)
+    selected = shlex.quote(str(candidate_stack))
+    body = body.replace(approved, approved + " --candidate-stack " + selected, 1)
+    # Release supplies the approved stack explicitly to both Fast checks.
+    return body.replace(" patches/approved/v060-fast/stack.json", " " + selected)
 
 
 def main():

@@ -288,7 +288,6 @@ pub(crate) fn close(id: WindowId) {
     }
 }
 pub(crate) fn before_input(window: &Window, cx: &mut App) {
-    crate::fast::change_present::fast_note_frame_cause(window.handle.window_id(), 1);
     let id = window.handle.window_id();
     if native::enabled() || native::tracing() {
         WINDOWS.with(|windows| {
@@ -296,13 +295,6 @@ pub(crate) fn before_input(window: &Window, cx: &mut App) {
                 entry.version = entry.version.wrapping_add(1);
             }
         });
-    }
-    if crate::fast_latency_enabled() {
-        crate::fast_latency_config(
-            id,
-            "g5_input_state",
-            window.platform_window.immediate_input_state(),
-        );
     }
     if !fast_immediate_enabled() || !window.platform_window.immediate_supported() {
         return;
@@ -341,7 +333,6 @@ pub(crate) fn before_input(window: &Window, cx: &mut App) {
                 }
             });
             let _ = handle.update(cx, |_, window, _| {
-                crate::fast_latency_config(id, "g5_hold_expired", [0.; 4]);
                 if window.invalidator.is_dirty() || !window.next_frame_callbacks.borrow().is_empty()
                 {
                     window.platform_window.schedule_frame();
@@ -412,7 +403,6 @@ pub(crate) fn try_draw(window: &mut Window, cx: &mut App) {
                 .is_some_and(|entry| entry.watchdog.wake(entry.version, Instant::now(), refresh))
         });
         if fallback {
-            crate::fast_latency_config(id, "immediate_fallback", [version(id) as f64, 0., 0., 0.]);
             window.platform_window.schedule_frame();
             return;
         }

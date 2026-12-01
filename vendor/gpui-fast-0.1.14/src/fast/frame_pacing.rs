@@ -80,7 +80,6 @@ pub fn fast_frame_uses_view(id: WindowId) -> bool {
     WINDOWS.with(|w| w.borrow().get(&id).is_some_and(|s| s.view))
 }
 pub(crate) fn close(id: WindowId) {
-    if crate::fast_immediate_enabled() {}
     WINDOWS.with(|w| {
         w.borrow_mut().remove(&id);
     });

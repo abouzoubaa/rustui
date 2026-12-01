@@ -107,8 +107,6 @@ impl Scheduler for PlatformScheduler {
     }
 
     fn schedule_local(&self, _session_id: SessionId, runnable: Runnable<RunnableMeta>) {
-        #[cfg(feature = "test-support")]
-        crate::fast::latency_breakdown::p24_wake("foreground", runnable.metadata().location);
         #[cfg(feature = "profiler")]
         self.foreground_runnables.queued();
         self.dispatcher
@@ -120,8 +118,6 @@ impl Scheduler for PlatformScheduler {
         runnable: Runnable<RunnableMeta>,
         priority: Priority,
     ) {
-        #[cfg(feature = "test-support")]
-        crate::fast::latency_breakdown::p24_wake("background", runnable.metadata().location);
         self.dispatcher.dispatch(runnable, priority);
     }
 
@@ -146,8 +142,6 @@ impl Scheduler for PlatformScheduler {
                     let _ = tx.send(());
                 },
                 move |runnable| {
-                    #[cfg(feature = "test-support")]
-                    crate::fast::latency_breakdown::p24_wake("timer_submit", location);
                     dispatcher.dispatch_after(duration, runnable);
                 },
             );

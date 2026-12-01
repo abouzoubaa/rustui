@@ -1,0 +1,23 @@
+{
+  "name": "gpui-fast-native-scheduler-v1-fast",
+  "patch": "gpui-fast-native-scheduler-v1-fast.patch",
+  "patch_sha256": "026cb3f9c3723860a365d7153719edd7eecf3ba1e86e3810653828477e5cb4ad",
+  "files": {
+    "crates/rustui-gpui-component/.cargo-checksum.json": {
+      "pre_sha256": "dee614b56efb71672375489b176a527a55c0fe661007a6f66355fbfc99d1f6d0",
+      "post_sha256": "ffbed07465056c5124412504a0855ecc668dc7a7970d876f257563578b3d5cdf"
+    },
+    "crates/rustui-gpui-component/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "edb6d68b2365e1a41708671b535f21c8b163de1279b237b74a87e59cb6e24da6",
+      "post_sha256": "c0492486c4e7246f747e3b3cc93e3a7510ed82007df8e75530acfb011feb94d1"
+    },
+    "vendor/gpui-component-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "dee614b56efb71672375489b176a527a55c0fe661007a6f66355fbfc99d1f6d0",
+      "post_sha256": "ffbed07465056c5124412504a0855ecc668dc7a7970d876f257563578b3d5cdf"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "edb6d68b2365e1a41708671b535f21c8b163de1279b237b74a87e59cb6e24da6",
+      "post_sha256": "c0492486c4e7246f747e3b3cc93e3a7510ed82007df8e75530acfb011feb94d1"
+    }
+  }
+}

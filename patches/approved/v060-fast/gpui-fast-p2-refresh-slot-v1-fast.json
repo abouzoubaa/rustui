@@ -1,0 +1,23 @@
+{
+  "name": "gpui-fast-p2-refresh-slot-v1-fast",
+  "patch": "gpui-fast-p2-refresh-slot-v1-fast.patch",
+  "patch_sha256": "6c2f8bb9fd749896143786e4f7228f8af0bb7e8bfece93661957fe3c8b81416c",
+  "files": {
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "9d2971fcaab844e266f71dd201ece6ce02890928de743be2704e0386d2515a5f",
+      "post_sha256": "eb6be815761c4ef31e6ac1f7906e27e0bbf60b0b29f6c36cafabbebb8509f7ac"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/present_order.rs": {
+      "pre_sha256": "76bdde45888585afd1fa4677fcf3df688343a7f5a70ce709a7e4421b4d5ffa2b",
+      "post_sha256": "b6e28a0ffa19bc41ba3d3e636e3a89d22c67e6b77e80d94288c36f835e8bb43d"
+    },
+    "vendor/gpui-fast-macos-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "8122a388339066e882dfe3173bb096cf4e6dd8a3542ea64a7633882321bdf3d7",
+      "post_sha256": "af3f42550d4e7e1f6c9747e239e1a799bc3e858b254947630eb9b408e4728553"
+    },
+    "vendor/gpui-fast-macos-0.1.14/src/fast/frame_pacing.rs": {
+      "pre_sha256": "7ecb8506e30bbae1148a5f129567b8d817fa11015ca92e07f4c9dea2d3a3ee43",
+      "post_sha256": "d721c6c4aa2576b9988978115cdfeb034dc40cb9b24dbb230c9ddee8db65533b"
+    }
+  }
+}

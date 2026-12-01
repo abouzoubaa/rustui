@@ -289,7 +289,6 @@ impl MetalRenderer {
         opaque: bool,
         instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     ) -> Result<Self> {
-        crate::fast::damage::timing::enabled();
         #[cfg(feature = "runtime_shaders")]
         let library = device
             .newLibraryWithSource_options_error(
@@ -700,9 +699,6 @@ impl MetalRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
-        use crate::fast::damage::timing::{Phase, Reason, Timing};
-        let mut timing = Timing::start();
-        let density = crate::fast::input_gpu_metrics::Scope::enter();
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {
@@ -712,8 +708,6 @@ impl MetalRenderer {
                 return;
             }
         };
-        let mut fs_trace =
-            crate::fast::damage::fs_trace::Scope::start(&layer, &self.damage, self.order.surface());
         match if self.presents_with_transaction {
             0
         } else {
@@ -726,16 +720,10 @@ impl MetalRenderer {
             }
             _ => {}
         }
-        timing.phase(Phase::Plan);
         let prepared = crate::fast::damage::frame::choose(self, scene);
-        timing.phase(Phase::Present);
-        timing.reason = Reason::selected(prepared.reason);
-        fs_trace.planned(&prepared, &self.damage);
         if prepared.mode == crate::fast::damage::frame::Mode::Same {
-            gpui::fast_frame_reason(prepared.mode.label(), prepared.reason);
             crate::fast::damage::encode::skipped(scene);
             crate::fast::damage::frame::skip(self, prepared);
-            timing.mode = "skip";
             return;
         }
         let source = if !gpui::fast_immediate_active()
@@ -745,7 +733,6 @@ impl MetalRenderer {
         } else {
             0
         };
-        timing.reason = Reason::Deferral;
         if !self.order.current_ready(source) {
             gpui::fast_order_defer();
             return;
@@ -758,13 +745,10 @@ impl MetalRenderer {
             && self.immediate.count() < layer.maximumDrawableCount()
             && crate::fast::late_drawable::enabled()
         {
-            timing.phase(Phase::Encode);
             let instances = self.prepare_frame_instances(scene);
-            timing.phase(Phase::Present);
             match instances {
                 Ok(frame) => Some(frame),
                 Err(error) => {
-                    timing.reason = Reason::RenderError;
                     log::error!("failed to prepare render instances: {error:#}");
                     return;
                 }
@@ -813,13 +797,10 @@ impl MetalRenderer {
             gpui::fast_order_defer();
             return;
         };
-        let mut latency_hold = crate::fast::latency::hold(&drawable);
         let mut immediate_hold = self.immediate.hold(&drawable);
-        self.immediate.report(&layer);
         // A display link's drawable was sized when the link handed it out,
         // which can be before a resize the layer has since taken.
         let texture = drawable.texture();
-        fs_trace.acquired(&texture);
         let viewport_size: Size<DevicePixels> = size(
             (texture.width() as i32).into(),
             (texture.height() as i32).into(),
@@ -829,9 +810,6 @@ impl MetalRenderer {
         if transaction_override {
             layer.setPresentsWithTransaction(true);
         }
-        crate::fast::latency::layer(&layer, self.presents_with_transaction);
-        let (planned_mode, planned_reason) = (prepared.mode, prepared.reason);
-        timing.phase(Phase::Encode);
         let rendered = crate::fast::damage::frame::render_with_instances(
             self,
             scene,
@@ -841,66 +819,34 @@ impl MetalRenderer {
             staged,
             encoding,
         );
-        timing.phase(Phase::Present);
         let command_buffer = match rendered {
             Ok(command_buffer) => command_buffer,
             Err(error) => {
-                timing.reason = Reason::RenderError;
                 log::error!("failed to render: {error:#}");
                 return;
             }
         };
 
-        density.emit(scene, texture.width() as u32, texture.height() as u32);
-        gpui::fast_frame_reason(
-            self.damage.last_mode.label(),
-            if let Some(reason) = self.damage.allocation_reason() {
-                reason
-            } else if self.damage.last_mode == planned_mode {
-                planned_reason
-            } else {
-                "allocation_or_verify"
-            },
-        );
-        if let Some((window, version)) = gpui::fast_order_frame() {
-            gpui::fast_latency_config(
-                window,
-                "g5_surface_submit",
-                [
-                    self.order.surface() as f64,
-                    version as f64,
-                    source as f64,
-                    self.immediate.count() as f64,
-                ],
-            );
-        }
         if !order_hold.submit() {
             // The prepared retained contents were never submitted to Metal.
             self.damage.invalidate();
             gpui::fast_order_defer();
             return;
         }
-        fs_trace.submitted(&self.damage, planned_mode, planned_reason);
         gpui::fast_surface_submitted(self.order.surface());
-        crate::fast::presented::observe(&drawable);
-        crate::fast::damage::metrics::on_commit(&command_buffer, self.damage.last_mode.label());
 
-        let latency = crate::fast::latency::observe(&command_buffer, &drawable);
         if gpui::fast_frame_ahead_enabled() && !self.presents_with_transaction {
             self.frame_ahead
                 .observe(&command_buffer, self.immediate.wake_callback());
         }
-        latency_hold.submitted();
         crate::fast::immediate_present::begin(transaction_override);
         if self.presents_with_transaction || transaction_override {
             command_buffer.commit();
-            gpui::fast_latency_committed(latency);
             command_buffer.waitUntilScheduled();
             drawable.present();
         } else {
             command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
             command_buffer.commit();
-            gpui::fast_latency_committed(latency);
         }
         if let Some(reference) = self.damage.take_verification() {
             // Queue after the admitted primary so the oracle never blocks
@@ -908,14 +854,6 @@ impl MetalRenderer {
             reference.commit();
         }
         order_hold.submitted();
-        timing.mode = self.damage.last_mode.label();
-        timing.reason = if let Some(reason) = self.damage.allocation_reason() {
-            Reason::selected(reason)
-        } else if self.damage.last_mode == planned_mode {
-            Reason::selected(planned_reason)
-        } else {
-            Reason::Verification
-        };
         self.immediate.did_submit();
         immediate_hold.submitted();
         crate::fast::immediate_present::end(transaction_override);
@@ -1327,7 +1265,6 @@ impl MetalRenderer {
                 vertex_instance_bindings.offset,
                 PathRasterizationInputIndex::Vertices as usize,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             command_encoder.drawPrimitives_vertexStart_vertexCount(
                 MTLPrimitiveType::Triangle,
                 0,
@@ -1374,7 +1311,6 @@ impl MetalRenderer {
                 mem::size_of_val(&viewport_size),
                 ShadowInputIndex::ViewportSize as usize,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                 MTLPrimitiveType::Triangle,
                 0,
@@ -1420,7 +1356,6 @@ impl MetalRenderer {
                 mem::size_of_val(&viewport_size),
                 QuadInputIndex::ViewportSize as usize,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                 MTLPrimitiveType::Triangle,
                 0,
@@ -1499,7 +1434,6 @@ impl MetalRenderer {
                 sprite_instance_bindings.offset,
                 SpriteInputIndex::Sprites as usize,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount(
                 MTLPrimitiveType::Triangle,
                 0,
@@ -1545,7 +1479,6 @@ impl MetalRenderer {
                 mem::size_of_val(&viewport_size),
                 UnderlineInputIndex::ViewportSize as usize,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                 MTLPrimitiveType::Triangle,
                 0,
@@ -1610,7 +1543,6 @@ impl MetalRenderer {
                 Some(&texture),
                 SpriteInputIndex::AtlasTexture as usize,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                 MTLPrimitiveType::Triangle,
                 0,
@@ -1685,7 +1617,6 @@ impl MetalRenderer {
                 Some(&texture),
                 SpriteInputIndex::AtlasTexture as usize,
             );
-            crate::fast::input_gpu_metrics::draw_call();
             command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                 MTLPrimitiveType::Triangle,
                 0,
@@ -1798,7 +1729,6 @@ impl MetalRenderer {
 
             // SAFETY: Six unit vertices draw one instance within the uploaded scene's surface range.
             unsafe {
-                crate::fast::input_gpu_metrics::draw_call();
                 command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                     MTLPrimitiveType::Triangle,
                     0,
@@ -1844,7 +1774,6 @@ pub(crate) fn command_encoder_for_damage_probe(
         color_attachment.setLoadAction(MTLLoadAction::Load);
     }
 
-    crate::fast::damage::copy_gpu::attach(command_buffer, &render_pass_descriptor, probe_copy);
     let command_encoder = command_buffer
         .renderCommandEncoderWithDescriptor(&render_pass_descriptor)
         .context("creating render command encoder")?;

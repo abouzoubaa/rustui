@@ -76,7 +76,6 @@ impl WindowBudget {
         let needed = live.1.saturating_add(bytes);
         let limit = limit(live.0.saturating_add(required));
         if needed > limit {
-            super::fs_trace::denied(live.1, bytes);
             return Err(Failure {
                 reason: Reason::BudgetExceeded,
                 requested: needed,
@@ -131,7 +130,6 @@ impl Reservation {
         let total = (live.1 - charge.bytes).saturating_add(actual);
         let limit = limit(live.0);
         if total > limit {
-            super::fs_trace::denied(live.1 - charge.bytes, actual);
             return Err(Failure {
                 reason: Reason::BudgetExceeded,
                 requested: total,

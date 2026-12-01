@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "extension_stack": "v060-kit/stack.json",
   "upstream": {
     "repository": "https://github.com/longbridge/gpui-kit",
     "tag": "v0.9.1",

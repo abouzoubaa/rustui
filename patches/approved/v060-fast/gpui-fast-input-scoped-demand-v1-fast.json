@@ -1,0 +1,23 @@
+{
+  "name": "gpui-fast-input-scoped-demand-v1-fast",
+  "patch": "gpui-fast-input-scoped-demand-v1-fast.patch",
+  "patch_sha256": "96da401fe2eb435b19ada8ac6a4786cfb66fa13b646a65653b6377b4b462e7f9",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "731e4ee8a3a153d538cc60d5c4e920b6c5c9fcd070de49cbb9cfefe9e4b9ff5b",
+      "post_sha256": "d20477972973880b668420982210e6b2e7b0d0d68e27dd2a18dcbdf56d6d93a1"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/change_present.rs": {
+      "pre_sha256": "7f96ac8dca6022d4490a676f38b42d48771de532b63a4ecc6517178adf4e1e20",
+      "post_sha256": "6e390e487bb4cdc8947b2a4829ea2ad51d2ef4952bf4680b7d85daef7f536931"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/immediate_present.rs": {
+      "pre_sha256": "da9e4cd513edc56048c7e864e8ac42cb83ae9faf5204c1d2524561ad7827b4b8",
+      "post_sha256": "1e5979afc8876b20f8bceb06323fc5b7288a99876e286347fc76fb1829f9b38d"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/native_scheduler.rs": {
+      "pre_sha256": "4161d1e0e9a87991398a76c0be81b9b404aeff6092a522f7338f3440bda46bb8",
+      "post_sha256": "8737e9c8dcf7e67664b2ab11b50cf080a142f6012010cf2a4139622d750fe1d0"
+    }
+  }
+}

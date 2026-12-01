@@ -6,15 +6,6 @@ use std::{
     time::{Duration, Instant},
 };
 pub fn fast_coalesce_enabled() -> bool {
-    #[cfg(rustui_p2_motion_diagnostics)]
-    {
-        static DISABLED: OnceLock<bool> = OnceLock::new();
-        if *DISABLED
-            .get_or_init(|| std::env::var("RUSTUI_P2_DISABLE_COALESCE").as_deref() == Ok("1"))
-        {
-            return false;
-        }
-    }
     static ON: OnceLock<bool> = OnceLock::new();
     crate::fast_immediate_enabled()
         && (*ON.get_or_init(|| {
@@ -188,9 +179,6 @@ pub fn fast_refresh_slot_observe(window: WindowId, generation: u64, timestamp: f
         && *current == generation
         && phase.is_none_or(|last| anchor > last)
     {
-        if phase.is_none() && crate::fast_latency_enabled() {
-            crate::fast_latency_config(window, "p23_refresh_phase", [0.; 4]);
-        }
         *phase = Some(anchor);
     }
 }
@@ -215,18 +203,6 @@ impl State {
         let s = self.surfaces.entry((window, surface)).or_default();
         s.phase = phase;
         (s, period)
-    }
-}
-/// Diagnostic bit mask: input=1, binding=2, visible colours=4; zero=other.
-pub fn fast_note_frame_cause(w: WindowId, cause: u8) {
-    if crate::fast_latency_enabled() {
-        *state().lock().unwrap().causes.entry(w).or_default() |= cause;
-    }
-}
-pub(crate) fn drawn(w: WindowId) {
-    if crate::fast_latency_enabled() {
-        let mask = state().lock().unwrap().causes.remove(&w).unwrap_or(0);
-        crate::fast_latency_config(w, "g53_frame_cause", [mask as f64, 0., 0., 0.]);
     }
 }
 pub(crate) fn configure(window: &Window, cx: &App) {
@@ -263,11 +239,6 @@ pub(crate) fn before_build(window: &Window, cx: &mut App) -> bool {
     if !fast_coalesce_enabled() || window.platform_window.immediate_build_ready() {
         return true;
     }
-    crate::fast_latency_config(
-        window.window_handle().window_id(),
-        "g53_cpu_build_deferred",
-        [0.; 4],
-    );
     arm(window, cx);
     false
 }
@@ -283,20 +254,7 @@ pub fn fast_surface_admit(surface: u64) -> u8 {
     let mut s = state().lock().unwrap();
     let now = Instant::now();
     let (cadence, period) = s.surface_cadence(w, surface, now);
-    let reason = cadence.consume_build(now, period, version);
-    if reason != 0 {
-        crate::fast_latency_config(
-            w,
-            "g53_surface_coalesced",
-            [
-                surface as f64,
-                version as f64,
-                reason as f64,
-                period.as_secs_f64() * 1000.,
-            ],
-        );
-    }
-    reason
+    cadence.consume_build(now, period, version)
 }
 pub fn fast_surface_submitted(surface: u64) {
     if !fast_coalesce_enabled() {

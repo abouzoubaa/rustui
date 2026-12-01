@@ -65,9 +65,9 @@ def capture(binary, workload, operations, fields, extra=False):
     return measured
 
 
-def prepare_allocator_sources(out):
+def prepare_allocator_sources(out, vendor=None):
     """Fill the two Git-ignored upstream lockfiles required by Cargo offline."""
-    vendor = ROOT / "vendor"
+    vendor = ROOT / "vendor" if vendor is None else vendor
     fixtures = ROOT / "perf" / "allocator-fixtures"
     out.mkdir(parents=True, exist_ok=True)
     for package in sorted(vendor.iterdir()):

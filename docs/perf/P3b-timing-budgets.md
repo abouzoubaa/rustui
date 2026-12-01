@@ -12,23 +12,23 @@ The reference requires the same host, OS build, compiler and active power mode. 
 
 ## Reference ceilings
 
-MacBookPro18,2 with Apple M1 Max, macOS 27.3 (26C5047e), Rust 1.100.1 (20ddd0171), on AC with power mode 0. Two A/A calibration sets ran on the candidate source from the Enter adoption merge `374abefb2`. Only realistic typing Immediate in set 1 missed qualification (CPU −3.33%). Its baseline uses set 2. All other timers use both sets. Each Enter position and closing delimiter was measured directly from its own independently warmed fixture. The former cheap-first-off calibration remains commented in `perf/timing-budgets.toml`.
+Calibrated on the approved-only 0.6.0 sources on the reference M1 Max with Rust 1.100.1, cheap-first Enter and borrowed text enabled. Each rare edit was measured in its own warm fixture. Set 1 was neutral for 13 of 14 rows. String close Immediate CPU differed by +3.30% in set 1 and −0.92% in set 2, so only set 2 supplies that baseline. All other rows qualified twice. The integration and cheap-first-off calibrations are preserved as comments in the budget file.
 
 | Timing row | Neutral pairs | CPU baseline | CPU margin | CPU ceiling | p10 wall baseline | p10 wall margin | p10 wall ceiling |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `block-close.immediate` | 2 | 0.8152 | 0.0390 | 0.8542 | 0.7546 | 0.0090 | 0.7636 |
-| `block-close.total` | 2 | 14.9559 | 0.4830 | 15.4389 | 14.4723 | 0.0950 | 14.5672 |
-| `log` | 2 | 0.5756 | 0.0100 | 0.5856 | 0.5353 | 0.0240 | 0.5593 |
-| `newline-end.immediate` | 2 | 0.7571 | 0.0370 | 0.7941 | 0.7106 | 0.0080 | 0.7186 |
-| `newline-end.total` | 2 | 3.2139 | 0.1490 | 3.3629 | 3.0621 | 0.0380 | 3.1001 |
-| `newline-middle.immediate` | 2 | 0.8021 | 0.0160 | 0.8181 | 0.7414 | 0.0200 | 0.7614 |
-| `newline-middle.total` | 2 | 3.9558 | 0.1060 | 4.0617 | 3.7442 | 0.0320 | 3.7762 |
-| `newline-start.immediate` | 2 | 0.7318 | 0.0730 | 0.8048 | 0.6788 | 0.0110 | 0.6898 |
-| `newline-start.total` | 2 | 3.0307 | 0.2260 | 3.2567 | 2.8669 | 0.0570 | 2.9239 |
-| `scroll` | 2 | 0.1451 | 0.0060 | 0.1511 | 0.1328 | 0.0020 | 0.1348 |
-| `string-close.immediate` | 2 | 0.8351 | 0.0340 | 0.8691 | 0.7639 | 0.0120 | 0.7759 |
-| `string-close.total` | 2 | 11.9422 | 0.5490 | 12.4912 | 11.5465 | 0.2700 | 11.8165 |
-| `typing.immediate` | 1 | 0.3549 | 0.0010 | 0.3559 | 0.2980 | 0.0030 | 0.3010 |
-| `typing.total` | 2 | 1.6657 | 0.0630 | 1.7287 | 1.0829 | 0.0180 | 1.1009 |
+| `block-close.immediate` | 2 | 0.8039 | 0.0430 | 0.8469 | 0.7457 | 0.0130 | 0.7587 |
+| `block-close.total` | 2 | 14.8558 | 0.1170 | 14.9728 | 14.3307 | 0.3590 | 14.6897 |
+| `log` | 2 | 0.5648 | 0.0060 | 0.5708 | 0.5242 | 0.0040 | 0.5282 |
+| `newline-end.immediate` | 2 | 0.7541 | 0.0310 | 0.7851 | 0.7025 | 0.0200 | 0.7225 |
+| `newline-end.total` | 2 | 3.2340 | 0.1320 | 3.3660 | 3.0332 | 0.1580 | 3.1912 |
+| `newline-middle.immediate` | 2 | 0.7935 | 0.0540 | 0.8475 | 0.7406 | 0.0330 | 0.7736 |
+| `newline-middle.total` | 2 | 3.9488 | 0.2160 | 4.1648 | 3.7244 | 0.1850 | 3.9094 |
+| `newline-start.immediate` | 2 | 0.7194 | 0.0560 | 0.7753 | 0.6750 | 0.0310 | 0.7060 |
+| `newline-start.total` | 2 | 3.0404 | 0.1450 | 3.1854 | 2.8584 | 0.1350 | 2.9934 |
+| `scroll` | 2 | 0.1458 | 0.0040 | 0.1498 | 0.1304 | 0.0040 | 0.1344 |
+| `string-close.immediate` | 1 | 0.8090 | 0.0150 | 0.8240 | 0.7580 | 0.0030 | 0.7610 |
+| `string-close.total` | 2 | 11.9705 | 0.7230 | 12.6935 | 11.4540 | 0.4780 | 11.9320 |
+| `typing.immediate` | 2 | 0.3482 | 0.0230 | 0.3712 | 0.2940 | 0.0100 | 0.3040 |
+| `typing.total` | 2 | 1.6428 | 0.0940 | 1.7368 | 1.0741 | 0.0440 | 1.1181 |
 
 The negative test adds a stable artificial cost to each of the 28 metrics in turn, in both identical arms. A/A remains neutral and the targeted ceiling fails in every case. A separate test makes the control unstable and expects INCONCLUSIVE before checking any ceiling.

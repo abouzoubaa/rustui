@@ -1,27 +1,27 @@
 {
   "complete_license_or_compatibility_claim": false,
   "inputs": {
-    "cargo_lock_sha256": "087b022b972b29e2bb9518280cfacfc27f17b3c78b35e105d3e3765dd0350279",
+    "cargo_lock_sha256": "64725a40aca6678ee317b48722135e8406eed0ad88b73e78885ec6a87108f0b5",
     "supplement_manifest_sha256": "67fb8a1669613fd6e29f9514363a96aaefe547e8b94048c6873bff0b12f4ad92"
   },
   "packages": [
     {
       "license_expression": "MIT",
       "manifest_path": "repository:apps/rustui-lab/Cargo.toml",
-      "manifest_sha256": "8890c6b53489bfbd97bc2dc6c2a55f20cb50159dc155009b26ba84abb29502ec",
+      "manifest_sha256": "dde91c68b42f2d90932324eba4fdf800b3a24e9ea6d346732b2870bca1db96f5",
       "name": "rustui-lab",
       "notice_review_notes": [],
       "notices": [
         {
-          "path": "notices/rustui-lab-0.5.0-71b1424b2b3d/01-LICENSE",
+          "path": "notices/rustui-lab-0.6.0-64096bca3d86/01-LICENSE",
           "sha256": "969321ba9468d373a994d1a0aa55f036e1382181af1565ae0b5e79cc0cd2320e",
           "size_bytes": 1071,
           "source": "repository:LICENSE"
         }
       ],
-      "package_id": "path+repository:apps/rustui-lab#0.5.0",
+      "package_id": "path+repository:apps/rustui-lab#0.6.0",
       "source": null,
-      "version": "0.5.0",
+      "version": "0.6.0",
       "workspace_member": true
     },
     {
@@ -32,15 +32,15 @@
       "notice_review_notes": [],
       "notices": [
         {
-          "path": "notices/rustui-playground-0.5.0-92b503ce8039/01-LICENSE",
+          "path": "notices/rustui-playground-0.6.0-ee41aed6fc94/01-LICENSE",
           "sha256": "969321ba9468d373a994d1a0aa55f036e1382181af1565ae0b5e79cc0cd2320e",
           "size_bytes": 1071,
           "source": "repository:LICENSE"
         }
       ],
-      "package_id": "path+repository:apps/rustui-playground#0.5.0",
+      "package_id": "path+repository:apps/rustui-playground#0.6.0",
       "source": null,
-      "version": "0.5.0",
+      "version": "0.6.0",
       "workspace_member": true
     },
     {
@@ -51,15 +51,15 @@
       "notice_review_notes": [],
       "notices": [
         {
-          "path": "notices/rustui-0.5.0-f802138220c9/01-LICENSE",
+          "path": "notices/rustui-0.6.0-d92773f0fc41/01-LICENSE",
           "sha256": "969321ba9468d373a994d1a0aa55f036e1382181af1565ae0b5e79cc0cd2320e",
           "size_bytes": 1071,
           "source": "repository:LICENSE"
         }
       ],
-      "package_id": "path+repository:crates/rustui#0.5.0",
+      "package_id": "path+repository:crates/rustui#0.6.0",
       "source": null,
-      "version": "0.5.0",
+      "version": "0.6.0",
       "workspace_member": true
     },
     {
@@ -70,15 +70,15 @@
       "notice_review_notes": [],
       "notices": [
         {
-          "path": "notices/rustui-core-0.5.0-93bc721e7d31/01-LICENSE",
+          "path": "notices/rustui-core-0.6.0-8281f517ea76/01-LICENSE",
           "sha256": "969321ba9468d373a994d1a0aa55f036e1382181af1565ae0b5e79cc0cd2320e",
           "size_bytes": 1071,
           "source": "repository:LICENSE"
         }
       ],
-      "package_id": "path+repository:crates/rustui-core#0.5.0",
+      "package_id": "path+repository:crates/rustui-core#0.6.0",
       "source": null,
-      "version": "0.5.0",
+      "version": "0.6.0",
       "workspace_member": true
     },
     {
@@ -253,15 +253,15 @@
       "notice_review_notes": [],
       "notices": [
         {
-          "path": "notices/rustui-i18n-0.5.0-3a5223a14710/01-LICENSE",
+          "path": "notices/rustui-i18n-0.6.0-c62768242e6c/01-LICENSE",
           "sha256": "969321ba9468d373a994d1a0aa55f036e1382181af1565ae0b5e79cc0cd2320e",
           "size_bytes": 1071,
           "source": "repository:LICENSE"
         }
       ],
-      "package_id": "path+repository:crates/rustui-i18n#0.5.0",
+      "package_id": "path+repository:crates/rustui-i18n#0.6.0",
       "source": null,
-      "version": "0.5.0",
+      "version": "0.6.0",
       "workspace_member": true
     },
     {
@@ -272,15 +272,15 @@
       "notice_review_notes": [],
       "notices": [
         {
-          "path": "notices/rustui-macros-0.5.0-4c122c041ea7/01-LICENSE",
+          "path": "notices/rustui-macros-0.6.0-6ca433166410/01-LICENSE",
           "sha256": "969321ba9468d373a994d1a0aa55f036e1382181af1565ae0b5e79cc0cd2320e",
           "size_bytes": 1071,
           "source": "repository:LICENSE"
         }
       ],
-      "package_id": "path+repository:crates/rustui-macros#0.5.0",
+      "package_id": "path+repository:crates/rustui-macros#0.6.0",
       "source": null,
-      "version": "0.5.0",
+      "version": "0.6.0",
       "workspace_member": true
     },
     {

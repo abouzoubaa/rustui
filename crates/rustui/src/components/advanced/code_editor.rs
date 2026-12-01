@@ -248,7 +248,7 @@ impl View for CodeEditorView {
                                 )
                         })
                 }),
-                Rc::new(move |retained, cx, updater, window| {
+                Rc::new(move |retained, cx, updater, _window| {
                     if let Some(state) =
                         retained.projection_entity::<RetainedCodeEditor>(&commit_id)
                     {
@@ -269,11 +269,6 @@ impl View for CodeEditorView {
                                 });
                             }));
                         });
-                        gpui::fast_latency_config(
-                            window,
-                            "g53_binding_slot_synced",
-                            [1., 0., 0., 0.],
-                        );
                     }
                 }),
             ),
@@ -327,13 +322,9 @@ impl View for CodeEditorView {
         let native_changed = retained_state.native_changed.clone();
         let owner_changed = !Rc::ptr_eq(&current_value, &previous_owner_value)
             && current_value.as_str() != previous_owner_value.as_str();
-        let (has_marked_text, trace_window) =
-            context.update_entity(&editor, |native, window, cx| {
-                (
-                    native.marked_text_range(window, cx).is_some(),
-                    window.window_handle().window_id(),
-                )
-            });
+        let has_marked_text = context.update_entity(&editor, |native, window, cx| {
+            native.marked_text_range(window, cx).is_some()
+        });
         let must_inspect = owner_changed
             || (!gpui::fast_draw_first_enabled() && had_marked_text && !has_marked_text)
             || ((self.disabled || self.readonly) && (native_changed.get() || has_marked_text));
@@ -345,16 +336,6 @@ impl View for CodeEditorView {
                     borrow_editor_text(),
                 ));
         let native = editor.read(context.app());
-        gpui::fast_latency_config(
-            trace_window,
-            "g53_rustui_render_text",
-            [
-                native.text().len() as f64,
-                current_value.len() as f64,
-                owner_changed as u8 as f64,
-                0.,
-            ],
-        );
         let language_changed = native.language_name() != self.language;
         let placeholder_changed = native.presentation().placeholder() != &resolved_placeholder;
         if value_changed || language_changed || placeholder_changed || line_numbers_changed {
@@ -392,20 +373,10 @@ impl View for CodeEditorView {
             context.subscribe_retained(&self.id, &editor, move |editor, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     native_changed.set(true);
-                    gpui::fast_latency_config(
-                        trace_window,
-                        "g53_rustui_binding_start",
-                        [editor.read(cx).text().len() as f64, 0., 0., 0.],
-                    );
                     let value = editor_binding_value(editor.read(cx), borrow_editor_text());
                     crate::runtime::owner_projection::binding_effect(true, || {
                         write_with_current_writer(&writer, value, cx)
                     });
-                    gpui::fast_latency_config(
-                        trace_window,
-                        "g53_rustui_binding_end",
-                        [editor.read(cx).text().len() as f64, 0., 0., 0.],
-                    );
                 }
             });
         }

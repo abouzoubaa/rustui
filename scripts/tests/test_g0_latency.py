@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from recorder_fixture import recorder_source
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -71,7 +72,7 @@ class LatencyTests(unittest.TestCase):
         self.assertEqual((result['inputs'], result['median_ms']), (1, 7))
 
     def test_real_core_recorder_is_off_by_default_and_tags_only_after_paint(self):
-        source = (ROOT/'vendor/gpui-fast-0.1.14/src/fast/input_latency.rs').read_text()
+        source = recorder_source('input_latency.rs')
         stub = '''type WindowId = u64;
 struct Window; struct Handle;
 impl Window { fn window_handle(&self) -> Handle { Handle } }
