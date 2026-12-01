@@ -3,6 +3,9 @@ set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository_root"
+if [[ $# -eq 1 && "$1" == "--perf" ]]; then
+  exec python3 scripts/perf/timing_budgets.py
+fi
 . "$repository_root/scripts/pinned-toolchain.sh"
 # Cargo subcommands must resolve beside the pinned compiler, not Homebrew.
 export PATH="$(dirname "$RUSTC"):$PATH"

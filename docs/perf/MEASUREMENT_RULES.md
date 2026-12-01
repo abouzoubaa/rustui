@@ -34,6 +34,14 @@ Report two measurements per key. Immediate covers input dispatch through the fir
 
 Run the allocation and P3a validity check on the separate counting build. Require per-key work-count parity, correct final text and scene for each batch, stable allocator-request counts and bytes across batches, and no more than 2 MB live Rust heap growth over ten batches. Compare full process runtime with fresh-context typing for the same number of measured keys. The warm harness target is at least 3×. See [the warm-batch guide](P4-3a-warm-bench.md) for commands.
 
+### Local P3b timing budgets
+
+Run `scripts/check.sh --perf` for the timing gate. The normal check and source CI retain the deterministic [P3a work-count budgets](P3a-budgets.md). P3b is local because shared CI machines have variable timing. It measures application CPU work and wall time in a headless fixture.
+
+The gate uses a single plain release build with the pinned compiler, the shipping G5 profile, damage off and the shipping default for each editor switch. It starts with two adjacent identical-binary arms for each workload. Each arm runs 2,000 realistic typing keys, scroll steps and log appends, and 100 independently warmed keys per rare edit. Keep builds and other work outside the paired windows. Use median batch process CPU/op (user plus system) and nearest-rank p10 wall/op. Use 200-key batches for realistic typing, 10-sample groups for isolated edits and 100-operation batches for scroll and log.
+
+Every A/A change must be within ±3% in both metrics. The gate reports both arms and retries unstable timing rows once. A qualified ceiling failure ends the run immediately, including when a different row is unstable. A second unstable control reports **INCONCLUSIVE**. An uncalibrated machine skips the gate. Only an explicit **PASS** counts as timing evidence. With neutral A/A, compare the median of the two arm results to the ceilings in `perf/timing-budgets.toml`. A ceiling exceeded on a qualified measurement is **REGRESSION**. The calibration records today's median and measured A/A range per metric. Its margin is twice that range, rounded up to the next microsecond. A different host, macOS build, pinned compiler or power state prints **uncalibrated** without running the benchmark. See [P3b timing budgets](P3b-timing-budgets.md) for the full reference table.
+
 ## Profiling captures
 
 For the six P2-0 diagnostic captures, attribute CPU samples only to the RustUI Lab PID during its measured window. Before each capture, launch the frozen executable and allow at least 60 seconds for the macOS first-launch check, then take the starting load sample. Record 10-second background CPU samples and the top five background processes immediately before and after each capture, along with whole-window load and thermal status. Use the same CPU exclusions and one-core units as the paired runner.

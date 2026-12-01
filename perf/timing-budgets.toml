@@ -1,0 +1,198 @@
+# P3b reference calibration. All timing values are milliseconds per operation.
+# Margin = twice the neutral A/A range, rounded up to a microsecond.
+
+[reference]
+system = "Darwin"
+model = "MacBookPro18,2"
+chip = "Apple M1 Max"
+host = "fb0469aaeb841925024b42fb7a8af923cabaecefb418c5bd350b9261bb63c81e"
+macos = "27.3"
+os_build = "26C5047e"
+toolchain = "1.100.1"
+compiler = "rustc 1.100.1 (20ddd0171 2026-11-25)"
+power_source = "AC Power"
+power_mode = "0"
+
+# P4-3b closing a Rust block comment.
+[workload."block-close.immediate"]
+qualified_pairs = 2
+cpu_ms = { baseline = 0.815175000, aa_spread = 0.019100000, margin = 0.039000000, limit = 0.854175000 }
+wall_p10_ms = { baseline = 0.754625000, aa_spread = 0.004124000, margin = 0.009000000, limit = 0.763625000 }
+
+# P4-3b closing a Rust block comment.
+[workload."block-close.total"]
+qualified_pairs = 2
+cpu_ms = { baseline = 14.955875000, aa_spread = 0.241500000, margin = 0.483000000, limit = 15.438875000 }
+wall_p10_ms = { baseline = 14.472250000, aa_spread = 0.047458000, margin = 0.095000000, limit = 14.567250000 }
+
+# G5 and P5 pinned-toolchain headless log append.
+[workload."log"]
+qualified_pairs = 2
+cpu_ms = { baseline = 0.575587500, aa_spread = 0.004730000, margin = 0.010000000, limit = 0.585587500 }
+wall_p10_ms = { baseline = 0.535291500, aa_spread = 0.011500000, margin = 0.024000000, limit = 0.559291500 }
+
+# P4-4 adopted cheap-first Enter, directly measured at this file position.
+[workload."newline-end.immediate"]
+qualified_pairs = 2
+cpu_ms = { baseline = 0.757050000, aa_spread = 0.018300000, margin = 0.037000000, limit = 0.794050000 }
+wall_p10_ms = { baseline = 0.710625500, aa_spread = 0.003666000, margin = 0.008000000, limit = 0.718625500 }
+
+# P4-4 adopted cheap-first Enter, directly measured at this file position.
+[workload."newline-end.total"]
+qualified_pairs = 2
+cpu_ms = { baseline = 3.213875000, aa_spread = 0.074100000, margin = 0.149000000, limit = 3.362875000 }
+wall_p10_ms = { baseline = 3.062124500, aa_spread = 0.018875000, margin = 0.038000000, limit = 3.100124500 }
+
+# P4-4 adopted cheap-first Enter, directly measured at this file position.
+[workload."newline-middle.immediate"]
+qualified_pairs = 2
+cpu_ms = { baseline = 0.802125000, aa_spread = 0.007850000, margin = 0.016000000, limit = 0.818125000 }
+wall_p10_ms = { baseline = 0.741395500, aa_spread = 0.009958000, margin = 0.020000000, limit = 0.761395500 }
+
+# P4-4 adopted cheap-first Enter, directly measured at this file position.
+[workload."newline-middle.total"]
+qualified_pairs = 2
+cpu_ms = { baseline = 3.955750000, aa_spread = 0.052950000, margin = 0.106000000, limit = 4.061750000 }
+wall_p10_ms = { baseline = 3.744229000, aa_spread = 0.015625000, margin = 0.032000000, limit = 3.776229000 }
+
+# P4-4 adopted cheap-first Enter, directly measured at this file position.
+[workload."newline-start.immediate"]
+qualified_pairs = 2
+cpu_ms = { baseline = 0.731775000, aa_spread = 0.036000000, margin = 0.073000000, limit = 0.804775000 }
+wall_p10_ms = { baseline = 0.678833000, aa_spread = 0.005000000, margin = 0.011000000, limit = 0.689833000 }
+
+# P4-4 adopted cheap-first Enter, directly measured at this file position.
+[workload."newline-start.total"]
+qualified_pairs = 2
+cpu_ms = { baseline = 3.030725000, aa_spread = 0.112800000, margin = 0.226000000, limit = 3.256725000 }
+wall_p10_ms = { baseline = 2.866937500, aa_spread = 0.028083000, margin = 0.057000000, limit = 2.923937500 }
+
+# G5 and P5 pinned-toolchain headless list.
+[workload."scroll"]
+qualified_pairs = 2
+cpu_ms = { baseline = 0.145145000, aa_spread = 0.002930000, margin = 0.006000000, limit = 0.151145000 }
+wall_p10_ms = { baseline = 0.132813000, aa_spread = 0.000583000, margin = 0.002000000, limit = 0.134813000 }
+
+# P4-3b closing a Rust string.
+[workload."string-close.immediate"]
+qualified_pairs = 2
+cpu_ms = { baseline = 0.835075000, aa_spread = 0.016750000, margin = 0.034000000, limit = 0.869075000 }
+wall_p10_ms = { baseline = 0.763874500, aa_spread = 0.005792000, margin = 0.012000000, limit = 0.775874500 }
+
+# P4-3b closing a Rust string.
+[workload."string-close.total"]
+qualified_pairs = 2
+cpu_ms = { baseline = 11.942200000, aa_spread = 0.274150000, margin = 0.549000000, limit = 12.491200000 }
+wall_p10_ms = { baseline = 11.546520500, aa_spread = 0.134624000, margin = 0.270000000, limit = 11.816520500 }
+
+# G5 and P4-3b borrowed text, warm editor frame.
+[workload."typing.immediate"]
+qualified_pairs = 1
+cpu_ms = { baseline = 0.354911250, aa_spread = 0.000387500, margin = 0.001000000, limit = 0.355911250 }
+wall_p10_ms = { baseline = 0.298000500, aa_spread = 0.001167000, margin = 0.003000000, limit = 0.301000500 }
+
+# G5-L9 and P4-3b borrowed text, warm editor plus worker completion.
+[workload."typing.total"]
+qualified_pairs = 2
+cpu_ms = { baseline = 1.665707500, aa_spread = 0.031307500, margin = 0.063000000, limit = 1.728707500 }
+wall_p10_ms = { baseline = 1.082875000, aa_spread = 0.009000000, margin = 0.018000000, limit = 1.100875000 }
+
+# Previous calibration (historical reference only)
+# # P3b reference calibration. All timing values are milliseconds per operation.
+# # Margin = twice the neutral A/A range, rounded up to a microsecond.
+#
+# [reference]
+# system = "Darwin"
+# model = "MacBookPro18,2"
+# chip = "Apple M1 Max"
+# host = "fb0469aaeb841925024b42fb7a8af923cabaecefb418c5bd350b9261bb63c81e"
+# macos = "27.3"
+# os_build = "26C5047e"
+# toolchain = "1.100.1"
+# compiler = "rustc 1.100.1 (20ddd0171 2026-11-25)"
+# power_source = "AC Power"
+# power_mode = "0"
+#
+# # P4-3b closing a Rust block comment.
+# [workload."block-close.immediate"]
+# qualified_pairs = 1
+# cpu_ms = { baseline = 0.814775000, aa_spread = 0.016450000, margin = 0.033000000, limit = 0.847775000 }
+# wall_p10_ms = { baseline = 0.748625500, aa_spread = 0.007083000, margin = 0.015000000, limit = 0.763625500 }
+#
+# # P4-3b closing a Rust block comment.
+# [workload."block-close.total"]
+# qualified_pairs = 1
+# cpu_ms = { baseline = 14.831725000, aa_spread = 0.070550000, margin = 0.142000000, limit = 14.973725000 }
+# wall_p10_ms = { baseline = 14.306271000, aa_spread = 0.092792000, margin = 0.186000000, limit = 14.492271000 }
+#
+# # G5 and P5 pinned-toolchain headless log append.
+# [workload."log"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 0.576325000, aa_spread = 0.005260000, margin = 0.011000000, limit = 0.587325000 }
+# wall_p10_ms = { baseline = 0.534083000, aa_spread = 0.004292000, margin = 0.009000000, limit = 0.543083000 }
+#
+# # P4-4 Enter reference with cheap-first opt-in left off.
+# [workload."newline-end.immediate"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 6.210875000, aa_spread = 0.023550000, margin = 0.048000000, limit = 6.258875000 }
+# wall_p10_ms = { baseline = 6.066687500, aa_spread = 0.008792000, margin = 0.018000000, limit = 6.084687500 }
+#
+# # P4-4 Enter reference with cheap-first opt-in left off.
+# [workload."newline-end.total"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 8.692275000, aa_spread = 0.039250000, margin = 0.079000000, limit = 8.771275000 }
+# wall_p10_ms = { baseline = 8.453458500, aa_spread = 0.039875000, margin = 0.080000000, limit = 8.533458500 }
+#
+# # P4-4 Enter reference with cheap-first opt-in left off.
+# [workload."newline-middle.immediate"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 6.240950000, aa_spread = 0.056100000, margin = 0.113000000, limit = 6.353950000 }
+# wall_p10_ms = { baseline = 6.115500000, aa_spread = 0.027124000, margin = 0.055000000, limit = 6.170500000 }
+#
+# # P4-4 Enter reference with cheap-first opt-in left off.
+# [workload."newline-middle.total"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 9.466225000, aa_spread = 0.070350000, margin = 0.141000000, limit = 9.607225000 }
+# wall_p10_ms = { baseline = 9.167062500, aa_spread = 0.065376000, margin = 0.131000000, limit = 9.298062500 }
+#
+# # P4-4 Enter reference with cheap-first opt-in left off.
+# [workload."newline-start.immediate"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 6.162300000, aa_spread = 0.025450000, margin = 0.051000000, limit = 6.213300000 }
+# wall_p10_ms = { baseline = 6.040166500, aa_spread = 0.008083000, margin = 0.017000000, limit = 6.057166500 }
+#
+# # P4-4 Enter reference with cheap-first opt-in left off.
+# [workload."newline-start.total"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 8.508475000, aa_spread = 0.099950000, margin = 0.200000000, limit = 8.708475000 }
+# wall_p10_ms = { baseline = 8.275291500, aa_spread = 0.039208000, margin = 0.079000000, limit = 8.354291500 }
+#
+# # G5 and P5 pinned-toolchain headless list.
+# [workload."scroll"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 0.145760000, aa_spread = 0.000920000, margin = 0.002000000, limit = 0.147760000 }
+# wall_p10_ms = { baseline = 0.131062500, aa_spread = 0.000959000, margin = 0.002000000, limit = 0.133062500 }
+#
+# # P4-3b closing a Rust string.
+# [workload."string-close.immediate"]
+# qualified_pairs = 1
+# cpu_ms = { baseline = 0.826075000, aa_spread = 0.002150000, margin = 0.005000000, limit = 0.831075000 }
+# wall_p10_ms = { baseline = 0.759333500, aa_spread = 0.001249000, margin = 0.003000000, limit = 0.762333500 }
+#
+# # P4-3b closing a Rust string.
+# [workload."string-close.total"]
+# qualified_pairs = 1
+# cpu_ms = { baseline = 11.862600000, aa_spread = 0.020300000, margin = 0.041000000, limit = 11.903600000 }
+# wall_p10_ms = { baseline = 11.376354000, aa_spread = 0.001624000, margin = 0.004000000, limit = 11.380354000 }
+#
+# # G5 and P4-3b borrowed text, warm editor frame.
+# [workload."typing.immediate"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 0.435256250, aa_spread = 0.007855000, margin = 0.016000000, limit = 0.451256250 }
+# wall_p10_ms = { baseline = 0.297979500, aa_spread = 0.008166000, margin = 0.017000000, limit = 0.314979500 }
+#
+# # G5-L9 and P4-3b borrowed text, warm editor plus worker completion.
+# [workload."typing.total"]
+# qualified_pairs = 2
+# cpu_ms = { baseline = 1.737336250, aa_spread = 0.037605000, margin = 0.076000000, limit = 1.813336250 }
+# wall_p10_ms = { baseline = 1.086458500, aa_spread = 0.020709000, margin = 0.042000000, limit = 1.128458500 }
