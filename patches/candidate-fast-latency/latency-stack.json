@@ -62,6 +62,7 @@
     "../proposed/gpui-fast-p2-wake-counts-v1-fast.json",
     "../proposed/gpui-kit-p24-caret-wake-trial-v1.json",
     "../proposed/gpui-fast-p3a-work-budget-probes-v1.json",
-    "gpui-kit-enter-cheap-first-v1-kit09.json"
+    "gpui-kit-enter-cheap-first-v1-kit09.json",
+    "gpui-kit-enter-cheap-first-default-v1-kit09.json"
   ]
 }

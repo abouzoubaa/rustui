@@ -2071,7 +2071,7 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     fn enter_cheap_first() -> bool {
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| std::env::var("RUSTUI_P4_ENTER_CHEAP_FIRST").as_deref() == Ok("1"))
+        *ENABLED.get_or_init(|| std::env::var("RUSTUI_P4_ENTER_CHEAP_FIRST").as_deref() != Ok("0"))
     }
 
     /// Get indent string of next line.
