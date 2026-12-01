@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a local-only headless timing gate for editor, scrolling, and log work on the calibrated Mac.
+
 - Add an opt-in editor path that checks bracket pairs and indentation before consulting syntax on Enter.
 
 - Trial Rust 1.100.1 for repository builds and native verification.
