@@ -1,7 +1,9 @@
 """Run the candidate's actual surface state tests and check draw-first queue ordering."""
+import tomllib
 from pathlib import Path
 import os,subprocess,sys,tempfile,unittest
 ROOT=Path(__file__).resolve().parents[2]
+TOOLCHAIN = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 class DrawFirstTests(unittest.TestCase):
     def test_candidate_surface_coalescing_state(self):
         source=(ROOT/'crates/rustui-gpui-fast/src/fast/change_present.rs').read_text()
@@ -30,7 +32,7 @@ class DrawFirstTests(unittest.TestCase):
                   '#[test] #[ignore] fn profile_enables_both(){assert!(fast_coalesce_enabled());'
                   'assert!(fast_any_change_enabled());}\n}\n'
             )
-            subprocess.run(['rustup','run','1.98.0','rustc','--edition=2024','--test',str(rust),'-o',str(binary)],cwd=ROOT,check=True)
+            subprocess.run(['rustup','run',TOOLCHAIN,'rustc','--edition=2024','--test',str(rust),'-o',str(binary)],cwd=ROOT,check=True)
             subprocess.run([str(binary)],cwd=ROOT,env=dict(env,RUSTUI_G5_PROFILE="0"),check=True)
             if sys.platform == 'darwin':
                 subprocess.run([str(binary), '--ignored', '--exact', 'change_present::profile_enables_both'],

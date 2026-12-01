@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import tomllib
 from pathlib import Path
 
 from scripts.apply_gpui_macos_anchored_popup_patch import (
@@ -23,6 +24,7 @@ from scripts.apply_gpui_macos_popup_child_teardown_patch import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
+TOOLCHAIN = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 
 
 def extract_function(source: str, name: str) -> str:
@@ -158,7 +160,7 @@ impl NSRect { fn new(origin: NSPoint, size: NSSize) -> Self { Self { origin, siz
             binary_path = fixture / "popup_geometry_tests"
             source_path.write_text(rust_source, encoding="utf-8")
             compiled = subprocess.run(
-                ["rustup", "run", "1.98.0", "rustc", "--test", str(source_path), "-o", str(binary_path)],
+                ["rustup", "run", TOOLCHAIN, "rustc", "--test", str(source_path), "-o", str(binary_path)],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -281,7 +283,7 @@ fn oversized_popup_resizes_to_negative_origin_visible_frame() {
             binary_path = fixture / "popup_screen_tests"
             source_path.write_text(rust_source, encoding="utf-8")
             compiled = subprocess.run(
-                ["rustup", "run", "1.98.0", "rustc", "--test", str(source_path), "-o", str(binary_path)],
+                ["rustup", "run", TOOLCHAIN, "rustc", "--test", str(source_path), "-o", str(binary_path)],
                 capture_output=True,
                 text=True,
                 check=False,

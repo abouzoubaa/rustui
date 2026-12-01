@@ -4,8 +4,6 @@ set -euo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository_root"
 . "$repository_root/scripts/pinned-toolchain.sh"
-export RUSTC="$(rustup which --toolchain 1.98.0 rustc)"
-export RUSTDOC="$(rustup which --toolchain 1.98.0 rustdoc)"
 # Cargo subcommands must resolve beside the pinned compiler, not Homebrew.
 export PATH="$(dirname "$RUSTC"):$PATH"
 "$RUSTC" -vV | head -1 || true
