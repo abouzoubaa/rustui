@@ -1,6 +1,6 @@
 # P4-4 — Enter syntax lookups
 
-`RUSTUI_P4_ENTER_CHEAP_FIRST=1` checks for an adjacent matching bracket pair and for line indentation triggers before asking Kit for syntax context. The flag defaults off. Smart indentation, bracket splitting and the provider's parse budget are unchanged. The candidate is a hashed, reversible Kit patch applied to the owned and vendored copies.
+`RUSTUI_P4_ENTER_CHEAP_FIRST=1` checks for an adjacent matching bracket pair and for line indentation triggers before asking Kit for syntax context. The owner adopted this path as the default. Set `RUSTUI_P4_ENTER_CHEAP_FIRST=0` to restore the original lookup order. Smart indentation, bracket splitting and the provider's parse budget are unchanged. The candidate is a hashed, reversible Kit patch applied to the owned and vendored copies.
 
 ## Method
 
@@ -48,7 +48,7 @@ The repeated-Enter workloads below are diagnostic totals over 2,000 keys. The ex
 
 ## Why repeated Enter built more scenes
 
-**Disposition: KEEP OPT-IN.** In the original 2,000-key diagnostics, scene builds rose by 37% at the start, 27% in the middle and 74% at EOF. The follow-up captured every scene at the end of `Window::draw` for one 200-key batch per position and mode. It compared each scene with its immediate predecessor and linked extra builds to the callback that invalidated the editor view. A build counts as extra when its ordinal within a key exceeds the off arm's count for that key. The temporary trace changes pacing, so those counts are for attribution.
+In the original 2,000-key diagnostics, scene builds rose by 37% at the start, 27% in the middle and 74% at EOF. The follow-up captured every scene at the end of `Window::draw` for one 200-key batch per position and mode. It compared each scene with its immediate predecessor and linked extra builds to the callback that invalidated the editor view. A build counts as extra when its ordinal within a key exceeds the off arm's count for that key. The temporary trace changes pacing, so those counts are for attribution.
 
 | Starting position | Scenes off → on, motion enabled | Extra scenes | Scenes off → on, reduced-motion control |
 | --- | ---: | ---: | ---: |
@@ -66,7 +66,7 @@ None of the 97 extra scenes advanced the document, moved the caret, changed the 
 | Middle, 17, 78 | Same / same / same / same | −99,738 pt, same | Track and thumb alpha 0.7972 → 0.8034 | Scrollbar visibility → animation callback |
 | EOF, 21, 74 | Same / same / same / same | −199,778 pt, same | Track and thumb alpha 0.6869 → 0.6923 | Scrollbar visibility → animation callback |
 
-The trigger was `Scrollbar::prepaint` in `crates/rustui-gpui-base/src/scrollbar.rs`. It samples visibility with real `Instant::now()` and calls `Window::request_animation_frame` while the fade is running. The callback calls `App::notify` for the editor view before the next build. The repeated-Enter fixture advances its own event and refresh clocks. Removing the roughly 5 ms per-key parse makes more refresh callbacks run before the wall-clock fade completes. The trace recorded 647 animation requests from that scrollbar visibility check. The reduced-motion control disabled those requests and eliminated the entire flag-dependent build count at all three positions. These are scrollbar animation builds, with the text already current. The adoption condition is unmet. The flag stays off by default and the P3a budgets are unchanged.
+The trigger was `Scrollbar::prepaint` in `crates/rustui-gpui-base/src/scrollbar.rs`. It samples visibility with real `Instant::now()` and calls `Window::request_animation_frame` while the fade is running. The callback calls `App::notify` for the editor view before the next build. The repeated-Enter fixture advances its own event and refresh clocks. Removing the roughly 5 ms per-key parse makes more refresh callbacks run before the wall-clock fade completes. The trace recorded 647 animation requests from that scrollbar visibility check. The reduced-motion control disabled those requests and eliminated the entire flag-dependent build count at all three positions. These are scrollbar animation builds, with the text already current. The realistic P3a budgets remain unchanged.
 
 ## Smart-indent oracle
 
@@ -76,7 +76,7 @@ The timeout case puts `/* {} */` at the top of a 60,000-line document and presse
 
 ## Step 2 decision and recommendations
 
-- **`RUSTUI_P4_ENTER_CHEAP_FIRST` — KEEP OPT-IN.** All three repeated-Enter workloads gained in both timers, and the 19-case oracle matched. The realistic sequence's combined verdict is INCONCLUSIVE, and the repeated-Enter workloads built more scenes. The owner decides whether to adopt the targeted gain.
+- **ADOPTED by owner.** Enter Immediate CPU fell from 5.68 to 0.22 ms, Total CPU from 7.72 to 2.31 ms, and ordinary Enter lookups from two to zero. All 19 smart-indent oracle cases matched. Realistic Immediate CPU fell 18.1%. The decision uses headless CPU and correctness evidence. The native pair failed load qualification. Neither its latency nor the 11 unclassified non-quad differences in the headless EOF trace contributed to adoption.
 - **`RUSTUI_P4_ENTER_EXACT_TREE` — KEEP OPT-IN if developed under R-SYNTAX.** No switch or second arm was implemented. Warm Enter Immediate CPU was 0.196–0.217 ms in the position workloads and 0.385 ms within the realistic sequence, below twice the ordinary-key reference. The separate unscored fresh-context check used 40 isolated Enters per position. Its Immediate CPU medians were 0.722, 0.788 and 0.762 ms with the flag on, below the approximately 0.9 ms trigger for that fixture. All timed ordinary Enter cases made zero lookups with cheap-first enabled.
 
 The remaining syntax-dependent cases still use the existing provider. Its interface receives a rope and an offset. It has no access to edits or the highlighter's successfully parsed revision. The highlighter updates its text and calls `Tree::edit` before parsing. Equality with its text therefore cannot certify an exact syntax tree. Reusing a verified tree would require sharing the last parsed revision and its tree across the Kit editor/provider boundary, or supplying the actual edits for incremental parsing. This is recorded under [R-SYNTAX](../stage-r/R-BACKLOG.md#r-syntax--coalesce-syntax-work-by-revision).
