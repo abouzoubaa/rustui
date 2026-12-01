@@ -32,28 +32,3 @@ MacBookPro18,2 with Apple M1 Max, macOS 27.3 (26C5047e), Rust 1.100.1 (20ddd0171
 | `typing.total` | 2 | 1.6657 | 0.0630 | 1.7287 | 1.0829 | 0.0180 | 1.1009 |
 
 The negative test adds a stable artificial cost to each of the 28 metrics in turn, in both identical arms. A/A remains neutral and the targeted ceiling fails in every case. A separate test makes the control unstable and expects INCONCLUSIVE before checking any ceiling.
-
-## Replay verification
-
-The independent candidate-build replay returned **PASS** on its first identical-binary control. All 28 CPU and wall measurements qualified and met their limits. Immediate CPU at Enter start, middle and end measured 0.7302, 0.7952 and 0.7573 ms respectively. Block-comment and string close Total CPU measured 15.0575 and 12.0017 ms. The suite exercised the retry and terminal regression paths separately using controlled inputs.
-
-The earlier cheap-first-off replay returned **INCONCLUSIVE** on string-close Immediate CPU (+3.45%). It supplies no passing release evidence.
-
-## Native Enter check before calibration
-
-A single diagnostic native A/B used the same instrumented release executable for two 60-second runs, at 10 posted Return keys/s through AppKit. It used the 10,000-line editor, 2× scale, 1200×800 pt, the shipping G5 profile, display sync on, damage off and the standard scrollbar animation for both arms. Metal `presentedTime` is the display clock. The oracle checked exact final editor and owner text, caret position, and whether the latest revision was painted.
-
-| Metric | Cheap-first off | Cheap-first on |
-| --- | ---: | ---: |
-| Accepted edits, final text and caret correct | 600, yes | 600, yes |
-| Fully joined input-to-presentation samples | 580 | 575 |
-| Delivered versions superseded | 20 | 25 |
-| Lost edits / order violations | 0 / 0 | 0 / 0 |
-| Handler → presentedTime median / p95 | 29.30 / 35.25 ms | 26.58 / 29.34 ms |
-| Native event timestamp → presentedTime median / p95 | 32.17 / 37.26 ms | 28.00 / 32.24 ms |
-| Scenes built | 1,216 | 1,215 |
-| Scrollbar-only alpha transitions detected at fixed editor state and thumb bounds | 0 | 0 |
-| Process CPU seconds per second | 0.1719 | 0.1325 |
-| Background during capture, percent of one core | 40.68% | 19.12% |
-
-The off arm exceeded the 30% background ceiling and the 21.56-point difference exceeded the 5-point balance rule. `duetexpertd` used 22.13% of one core in the off arm. Both captures establish correctness and show no large extra scene-build count under real display pacing. The latency and process CPU differences remain descriptive. The owner adopted cheap-first on separate headless CPU and correctness evidence. This pair does not contribute to the decision. The original scene attribution is in the [P4-4 report](P4-4-enter.md#why-repeated-enter-built-more-scenes).
