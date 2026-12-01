@@ -1,11 +1,13 @@
 import json
 import os
+import tomllib
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 ROOT=Path(__file__).resolve().parents[2]
+TOOLCHAIN = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 sys.path.insert(0,str(ROOT/'scripts'))
 from px4_latency import summarize
 
@@ -39,7 +41,7 @@ fn main(){trace::exercise()}
         with tempfile.TemporaryDirectory() as tmp:
             file,binary=Path(tmp)/'mach.rs',Path(tmp)/'mach'
             file.write_text(harness)
-            built=subprocess.run(['rustup','run','1.98.0','rustc','--edition=2024',str(file),'-o',str(binary)],capture_output=True,text=True)
+            built=subprocess.run(['rustup','run',TOOLCHAIN,'rustc','--edition=2024',str(file),'-o',str(binary)],capture_output=True,text=True)
             self.assertEqual(built.returncode,0,built.stderr)
             for enabled in ('0','1'):
                 run=subprocess.run([str(binary)],env=dict(os.environ,RUSTUI_LATENCY_BREAKDOWN=enabled),capture_output=True,text=True)

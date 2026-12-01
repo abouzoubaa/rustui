@@ -1,5 +1,6 @@
 """Compile the candidate's exact portable state logic and its own tests."""
 import os
+import tomllib
 from pathlib import Path
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+TOOLCHAIN = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 
 
 class CandidateStateTests(unittest.TestCase):
@@ -38,7 +40,7 @@ class CandidateStateTests(unittest.TestCase):
                 rust = folder / (name + '.rs')
                 binary = folder / name
                 rust.write_text(source)
-                subprocess.run(['rustup', 'run', '1.98.0', 'rustc', '--edition=2024', '--test', str(rust), '-o', str(binary)], cwd=ROOT, env=env, check=True)
+                subprocess.run(['rustup', 'run', TOOLCHAIN, 'rustc', '--edition=2024', '--test', str(rust), '-o', str(binary)], cwd=ROOT, env=env, check=True)
                 subprocess.run([str(binary)], cwd=ROOT, env=dict(env, RUSTUI_G5_PROFILE="0"), check=True)
                 if name == 'scope' and sys.platform == 'darwin':
                     subprocess.run([str(binary), '--ignored', '--exact', 'profile_enables_immediate'],

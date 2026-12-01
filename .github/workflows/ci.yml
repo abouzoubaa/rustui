@@ -106,8 +106,8 @@ jobs:
         run: df -h
       - name: Remove stale fixture caches from restored artifacts
         run: rm -rf "$HOME/.cache/rustui-target-fixture-kit8" "$HOME/.cache/rustui-target-fixture-kit9"
-      - name: Install Rust 1.98.0
-        run: rustup toolchain install 1.98.0 --profile minimal --component rustfmt --component clippy
+      - name: Install Rust 1.100.1
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - name: Verify source state and exact patch replay
         env:
           RUSTUI_CI_EVENT: ${{ github.event_name }}
@@ -192,6 +192,6 @@ jobs:
           EXPECTED_SHA: ${{ github.sha }}
         run: ./scripts/verify-ci-checkout.sh "$EXPECTED_SHA"
       - name: Render every registered Playground story
-        run: rustup run 1.98.0 cargo test -p rustui-playground --lib every_registered_story_mounts_draws_and_exposes_its_title --locked --offline
+        run: rustup run 1.100.1 cargo test -p rustui-playground --lib every_registered_story_mounts_draws_and_exposes_its_title --locked --offline
       - name: Smoke the packaged Playground
         run: scripts/smoke-playground.sh

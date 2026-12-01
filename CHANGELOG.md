@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Trial Rust 1.100.1 for repository builds and native verification.
+
 - Enable borrowed text for CodeEditor bindings by default. Set `RUSTUI_P4_EDITOR_BORROW_TEXT=0` to restore the copy path.
 
 - Add a headless Lab typing diagnostic for ordinary edits and Rust syntax delimiters.

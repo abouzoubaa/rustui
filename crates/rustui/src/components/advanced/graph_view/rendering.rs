@@ -617,7 +617,7 @@ pub(crate) fn render_graph(
                     .role(Role::Button)
                     .focusable()
                     .focus_visible(move |style_ref| style_ref.border_color(style.selection))
-                    .aria_label(description.clone())
+                    .aria_label(description)
                     .on_click(move |_, window, cx| {
                         pointer(window, cx);
                         cx.stop_propagation();

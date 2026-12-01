@@ -1,7 +1,9 @@
 """Compile the safety patch's actual state tests without experimental pacing."""
+import tomllib
 from pathlib import Path
 import subprocess,tempfile,unittest
 ROOT=Path(__file__).resolve().parents[2]
+TOOLCHAIN = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
 def block(source,needle):
     start=source.index(needle);i=source.index('{',start)+1;depth=1
     while depth:
@@ -17,6 +19,6 @@ class PresentOrderSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='rustui-g5-safety-') as directory:
             for name,source in [('order',order),('capacity',capacity)]:
                 rust=Path(directory)/(name+'.rs');binary=Path(directory)/name;rust.write_text(source)
-                subprocess.run(['rustup','run','1.98.0','rustc','--edition=2024','--test',str(rust),'-o',str(binary)],cwd=ROOT,check=True)
+                subprocess.run(['rustup','run',TOOLCHAIN,'rustc','--edition=2024','--test',str(rust),'-o',str(binary)],cwd=ROOT,check=True)
                 subprocess.run([str(binary)],cwd=ROOT,check=True)
 if __name__=='__main__':unittest.main()
