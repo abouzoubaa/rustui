@@ -129,7 +129,46 @@ impl Sample {
     }
 }
 
+// Keep one document open, unlike the latency benchmark which restores the
+// whole fixture after each key. An external memory observer can use the three
+// snapshot calls as boundaries without putting a counting allocator in Lab.
+fn typing_retention(iterations: usize) {
+    let input = real_typing::keys();
+    let keys = &input[..iterations];
+    let expected = real_typing::expected_prefix(keys) + &editor_source();
+    let mut cx = gpui::TestAppContext::build_with_text_system(
+        gpui::TestDispatcher::new(0),
+        None,
+        rustui::headless_text_system(),
+    );
+    let mut fixture = ScriptedFixture::prepare(Scene::Typing, &mut cx);
+
+    let _ = Snapshot::take().unwrap(); // warmed document
+    for (index, &key) in keys.iter().enumerate() {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        fixture.dispatch(Scene::Typing, index, Some(key));
+        fixture.finish_frame(Scene::Typing);
+    }
+    fixture.window.update(|_, app| {
+        assert!(fixture.owner.read(app).component().source == expected);
+    });
+    let _ = Snapshot::take().unwrap(); // final live document
+
+    let dispatcher = cx.dispatcher.clone();
+    cx.quit();
+    drop(fixture);
+    drop(cx);
+    dispatcher.drain_tasks();
+    let _ = Snapshot::take().unwrap(); // after fixture release and draining
+    println!("HEADLESS_RETENTION {iterations}");
+}
+
 pub fn run(path: &str, iterations: usize) {
+    if path == "typing-retention" {
+        assert!(iterations > 0);
+        typing_retention(iterations);
+        return;
+    }
     let path = match path {
         "typing" => Path::Frame(Scene::Typing),
         "highlight" => Path::Highlight,

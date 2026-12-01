@@ -9,6 +9,6 @@ fn main() {
         [path, iterations] => {
             rustui_lab::g0::run_headless_benchmark(path, iterations.parse().unwrap())
         }
-        _ => panic!("usage: headless <typing|highlight|scroll|log> <iterations>"),
+        _ => panic!("usage: headless <typing|highlight|scroll|log|typing-retention> <iterations>"),
     }
 }

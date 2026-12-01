@@ -25,6 +25,32 @@ allocations = 379800
 # P3a · measured requested bytes for 200 keys, toleranced +15%
 allocated_bytes = 731829289
 
+[typing_borrow_text]
+# G5-3d · exact across 200 realistic keys
+frames = 223
+# G5-3d · exact minimum scene builds for one key
+frame_min = 1
+# G5-3d · exact maximum scene builds for one key
+frame_max = 3
+# G5-L6 · exact distinct view renders summed over built frames
+views = 452
+# G5-L6 · exact uncached layout bounds summed over built frames
+layout_nodes = 4048
+# G5-L6 · exact Taffy leaves computed
+layout_leaves = 2
+# G5-L6 · exact dirty nodes before layout solving
+layout_dirty = 8
+# G5-L6 · exact element prepaint calls
+prepaints = 6764
+# G5-L9 · exact full injection queries after warmup
+injections_full = 0
+# G5-L3 · exact full-document highlight passes after warmup
+highlight_full = 0
+# P4-2 · measured allocation baseline for 200 keys, toleranced +15%
+allocations = 375577
+# P4-2 · measured requested bytes for 200 keys, toleranced +15%
+allocated_bytes = 398911842
+
 [idle]
 # P2-4 · exact across 20 visible caret transitions
 frames = 20

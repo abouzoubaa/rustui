@@ -3,6 +3,7 @@
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    sync::OnceLock,
 };
 
 use gpui::{
@@ -12,6 +13,29 @@ use gpui_component::input::{Editor, EditorState, InputEvent};
 use rustui_core::{Binding, Identity};
 
 use crate::view::{EmptyView, RenderContext, View};
+
+fn borrow_editor_text() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("RUSTUI_P4_EDITOR_BORROW_TEXT").as_deref() == Ok("1"))
+}
+
+fn editor_text_matches(editor: &EditorState, expected: &str, borrow: bool) -> bool {
+    if borrow {
+        editor.text() == expected
+    } else {
+        editor.value().as_ref() == expected
+    }
+}
+
+fn editor_binding_value(editor: &EditorState, borrow: bool) -> String {
+    if borrow {
+        // The binding owns a String. Convert the rope directly into it without
+        // growing a formatting buffer or copying into and out of a SharedString.
+        String::from(editor.text())
+    } else {
+        editor.value().to_string()
+    }
+}
 
 fn resolved_message_label(id: &str, localized: String, fallback: &SharedString) -> SharedString {
     if !localized.trim().is_empty() && localized.trim() != id.trim() {
@@ -217,7 +241,11 @@ impl View for CodeEditorView {
                             let editor = &state.read(cx).editor;
                             let native = editor.read(cx);
                             native.fast_current_text_was_painted()
-                                && native.value().as_ref() == expected.as_str()
+                                && editor_text_matches(
+                                    native,
+                                    expected.as_str(),
+                                    borrow_editor_text(),
+                                )
                         })
                 }),
                 Rc::new(move |retained, cx, updater, window| {
@@ -311,7 +339,11 @@ impl View for CodeEditorView {
             || ((self.disabled || self.readonly) && (native_changed.get() || has_marked_text));
         let value_changed = ((self.disabled || self.readonly) && has_marked_text)
             || (must_inspect
-                && editor.read(context.app()).value().as_ref() != current_value.as_str());
+                && !editor_text_matches(
+                    editor.read(context.app()),
+                    current_value.as_str(),
+                    borrow_editor_text(),
+                ));
         let native = editor.read(context.app());
         gpui::fast_latency_config(
             trace_window,
@@ -365,7 +397,7 @@ impl View for CodeEditorView {
                         "g53_rustui_binding_start",
                         [editor.read(cx).text().len() as f64, 0., 0., 0.],
                     );
-                    let value = editor.read(cx).value().to_string();
+                    let value = editor_binding_value(editor.read(cx), borrow_editor_text());
                     crate::runtime::owner_projection::binding_effect(true, || {
                         write_with_current_writer(&writer, value, cx)
                     });
@@ -428,6 +460,34 @@ impl View for CodeEditorView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn borrowed_editor_text_matches_the_owned_path(cx: &mut gpui::TestAppContext) {
+        let document = "fn café() { /* 🦀 */ }\n".repeat(2000);
+        let initial = document.clone();
+        cx.update(gpui_component::init);
+        let window = cx.add_empty_window();
+        window.update(|window, app| {
+            let native = app.new(|cx| EditorState::new(window, cx).default_value(initial));
+            let native = native.read(app);
+            assert!(editor_text_matches(native, &document, true));
+            assert!(!editor_text_matches(
+                native,
+                &document.replace('é', "ê"),
+                true
+            ));
+            assert!(!editor_text_matches(
+                native,
+                &document[..document.len() - 1],
+                true
+            ));
+            assert_eq!(
+                editor_binding_value(native, true),
+                editor_binding_value(native, false)
+            );
+            assert_eq!(editor_binding_value(native, true), document);
+        });
+    }
 
     #[gpui::test]
     fn code_editor_preserves_composition_on_rerender_and_honors_owner_update(
