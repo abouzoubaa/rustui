@@ -1,0 +1,31 @@
+{
+  "name": "gpui-fast-g-r2b-disjoint-hover-order-v1-fast",
+  "patch": "gpui-fast-g-r2b-disjoint-hover-order-v1-fast.patch",
+  "patch_sha256": "8fd1a88ec3e59f6d3c574d01bc68d442d2556ed334aa870ae71131ad000296e9",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "8f00740fd21fb11443210c9b27735482297deafaa65471cc019b2f7000456acb",
+      "post_sha256": "48a7f49d5de0aa9ab4cbe2091888ef617e7a619d47404ee5c85809f2c86f125a"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/glyphs.rs": {
+      "pre_sha256": "e06ca403c21d8c9e57e4606f04e63a551b9ffef7c554a4d39dda9f1f0eded32c",
+      "post_sha256": "4684b1689afe5def67af528719cbc168e70831b2555293cd06108ceedfe162f2"
+    },
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "f2d5906844e1ee1e5c2a4fd181d9f2aff82b5e6477368a5480b03ca5a0015539",
+      "post_sha256": "1eed67e4203b24be464e343a5758d17bb5d7f73c1a11d6fb5aaa62331c6b9e3d"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/frame/proof.rs": {
+      "pre_sha256": "f956c4a71d4784d728d4f5b7376ac1809785d690b6c774bc196e7d72138bd465",
+      "post_sha256": "427b47d97f4db3ac3c5d13c79dd97c4554396b00227bc79ec85d63bec067574b"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/order_probe.rs": {
+      "pre_sha256": "b452d0ba7345c679a6840b4e97bc239bbce1289b578a0a65127de7a51a83e2b0",
+      "post_sha256": "423801b491befc95ebd6fb5481be25845581fa12e91ece8cadb31460001d198b"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/plan/hover_order.rs": {
+      "pre_sha256": null,
+      "post_sha256": "9552ea26cd6564e6a8f393218faf26c8c07b5570286cf3af9ecb9330412885b5"
+    }
+  }
+}

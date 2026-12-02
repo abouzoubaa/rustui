@@ -167,6 +167,21 @@ impl TestAppContext {
         )
     }
 
+    /// Construct a test window with a real text system and renderer, while
+    /// retaining deterministic input, timers, and the isolated test clipboard.
+    #[doc(hidden)]
+    pub fn build_with_metal_fixture(
+        dispatcher: TestDispatcher,
+        text: Arc<dyn PlatformTextSystem>,
+        factory: Box<dyn Fn() -> anyhow::Result<Option<Box<dyn crate::PlatformHeadlessRenderer>>>>,
+    ) -> Self {
+        let shared = Arc::new(dispatcher.clone());
+        let bg = BackgroundExecutor::new(shared.clone());
+        let fg = ForegroundExecutor::new(shared);
+        let platform = TestPlatform::with_platform(bg.clone(), fg.clone(), text, Some(factory));
+        Self::build_with_platform(dispatcher, None, bg, fg, platform)
+    }
+
     fn build_with_platform(
         dispatcher: TestDispatcher,
         fn_name: Option<&'static str>,
@@ -473,8 +488,14 @@ impl TestAppContext {
     }
 
     /// Returns the last anchor rectangle sent to a test popup window.
-    pub fn anchored_popup_anchor_rect(&self, window_handle: AnyWindowHandle) -> Option<Bounds<Pixels>> {
-        self.test_window(window_handle).0.lock().last_anchored_popup_anchor_rect
+    pub fn anchored_popup_anchor_rect(
+        &self,
+        window_handle: AnyWindowHandle,
+    ) -> Option<Bounds<Pixels>> {
+        self.test_window(window_handle)
+            .0
+            .lock()
+            .last_anchored_popup_anchor_rect
     }
 
     /// Simulates a change in whether the platform is presenting the window.
@@ -668,6 +689,24 @@ impl TestAppContext {
     }
 
     /// Returns the `TestWindow` backing the given handle.
+    /// Begin a test-only, deterministic presentation clock for one window.
+    #[doc(hidden)]
+    pub fn p3_budget_start(&self, window: AnyWindowHandle, period: std::time::Duration) {
+        crate::fast::change_present::p3_start(window.window_id(), period);
+        self.test_platform.set_active_window(Some(self.test_window(window)));
+
+    }
+
+    /// Deliver a virtual refresh through the real frame-request callback.
+    #[doc(hidden)]
+    pub fn p3_budget_tick(&self, window: AnyWindowHandle) {
+        crate::fast::change_present::p3_tick(window.window_id());
+        self.test_window(window).simulate_frame_request(crate::RequestFrameOptions {
+            require_presentation: true,
+            ..Default::default()
+        });
+    }
+
     pub(crate) fn test_window(&self, window: AnyWindowHandle) -> TestWindow {
         self.app
             .borrow_mut()

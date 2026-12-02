@@ -2,7 +2,7 @@ name: RustUI checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, g5-integration]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -106,10 +106,23 @@ jobs:
         run: df -h
       - name: Remove stale fixture caches from restored artifacts
         run: rm -rf "$HOME/.cache/rustui-target-fixture-kit8" "$HOME/.cache/rustui-target-fixture-kit9"
-      - name: Install Rust 1.98.0
-        run: rustup toolchain install 1.98.0 --profile minimal --component rustfmt
-      - name: Verify approved Tree sources, replay lifecycle, and source release gates
-        run: ./scripts/verify-release.sh source
+      - name: Install Rust 1.100.1
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+      - name: Verify source state and exact patch replay
+        env:
+          RUSTUI_CI_EVENT: ${{ github.event_name }}
+          RUSTUI_CI_BRANCH: ${{ github.ref_name }}
+          RUSTUI_CI_PR_BASE: ${{ github.base_ref }}
+        run: |
+          verification_branch="$RUSTUI_CI_BRANCH"
+          if [[ "$RUSTUI_CI_EVENT" == pull_request ]]; then
+            verification_branch="$RUSTUI_CI_PR_BASE"
+          fi
+          if [[ "$verification_branch" == g5-integration || "$verification_branch" == p-integration ]]; then
+            python3 scripts/check_source_candidates.py --candidate-stack patches/candidate-fast-latency/latency-stack.json
+          else
+            ./scripts/verify-release.sh source
+          fi
       - name: Test isolated GPUI fixture build targets
         run: python3 -m unittest scripts.tests.test_fixture_target_dir -v
       - name: Test the GPUI Kit 0.9.1 source fixture harness
@@ -130,8 +143,10 @@ jobs:
         run: python3 scripts/check_f0_fast_core_stack.py --check
       - name: Remove Kit 0.9 fixture build outputs after verification
         run: rm -rf "$HOME/.cache/rustui-target-fixture-kit9" "$RUNNER_TEMP/gpui-kit-0.9.1-fixture"
-      - name: Stable Rust formatting, workspace check, and library tests
+      - name: Stable Rust formatting, workspace check, Clippy (-D warnings), and library tests
         run: ./scripts/check.sh
+      - name: Check Stage P performance lints in the RustUI-owned crates
+        run: ./scripts/check-owned-perf-lints.sh
       - name: Report disk space at job end
         if: always()
         run: df -h
@@ -177,6 +192,6 @@ jobs:
           EXPECTED_SHA: ${{ github.sha }}
         run: ./scripts/verify-ci-checkout.sh "$EXPECTED_SHA"
       - name: Render every registered Playground story
-        run: rustup run 1.98.0 cargo test -p rustui-playground --lib every_registered_story_mounts_draws_and_exposes_its_title --locked --offline
+        run: rustup run 1.100.1 cargo test -p rustui-playground --lib every_registered_story_mounts_draws_and_exposes_its_title --locked --offline
       - name: Smoke the packaged Playground
         run: scripts/smoke-playground.sh

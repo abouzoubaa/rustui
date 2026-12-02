@@ -1,0 +1,47 @@
+{
+  "name": "gpui-kit-enter-cheap-first-v1-kit09",
+  "patch": "gpui-kit-enter-cheap-first-v1-kit09.patch",
+  "patch_sha256": "18e80afb2591f81a571130fe76bb7efd8091c3475b612db2a17925cb60f8ce84",
+  "files": {
+    "crates/rustui-gpui-base/.cargo-checksum.json": {
+      "pre_sha256": "9f9ec2b89890c029e78de29ca1b27f5a30409e50fba2443ff03db7d0be5db676",
+      "post_sha256": "89cc4fc9fa950dc5b012d50ca43bcd3ba3234bbd7ac3b1765a9a8f87bd3bc70b"
+    },
+    "crates/rustui-gpui-base/src/input/base/state.rs": {
+      "pre_sha256": "811b0907da67cd6aceb0430ba62d3886aae0ba61aff56fb08f679fe56963d6a2",
+      "post_sha256": "96b700400003f2cc1c8f6f5b54f67581798fbdd58db99ff9c32eb928bb99bd83"
+    },
+    "crates/rustui-gpui-component/.cargo-checksum.json": {
+      "pre_sha256": "91edd82c390328d300fa24290ca814b976df0715c4cc55775e0b88e6e5a817ba",
+      "post_sha256": "c40d2fa6d616644402ed612e4b20399dab632a5480e6988a13ba2773cada7d03"
+    },
+    "crates/rustui-gpui-component/src/input/mod.rs": {
+      "pre_sha256": "97f779773050ebb4af1b376e17f58cdd4fed31ffc03558a48ef21239724c212f",
+      "post_sha256": "9e6d523ff769f26a80489e971f72e28aa614ed414ffe26750e65163642b050bc"
+    },
+    "crates/rustui-gpui-component/src/input/syntax_context.rs": {
+      "pre_sha256": "f9684895428cf5ad594889fdfa5c20d40cb1bab08854e09115d39709386b745e",
+      "post_sha256": "88fac5235585fee0505e9efb4e0ad5a9fc64ed487a7a0c447a6595b09e10a750"
+    },
+    "vendor/gpui-base-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "9f9ec2b89890c029e78de29ca1b27f5a30409e50fba2443ff03db7d0be5db676",
+      "post_sha256": "89cc4fc9fa950dc5b012d50ca43bcd3ba3234bbd7ac3b1765a9a8f87bd3bc70b"
+    },
+    "vendor/gpui-base-0.9.1/src/input/base/state.rs": {
+      "pre_sha256": "811b0907da67cd6aceb0430ba62d3886aae0ba61aff56fb08f679fe56963d6a2",
+      "post_sha256": "96b700400003f2cc1c8f6f5b54f67581798fbdd58db99ff9c32eb928bb99bd83"
+    },
+    "vendor/gpui-component-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "91edd82c390328d300fa24290ca814b976df0715c4cc55775e0b88e6e5a817ba",
+      "post_sha256": "c40d2fa6d616644402ed612e4b20399dab632a5480e6988a13ba2773cada7d03"
+    },
+    "vendor/gpui-component-0.9.1/src/input/mod.rs": {
+      "pre_sha256": "97f779773050ebb4af1b376e17f58cdd4fed31ffc03558a48ef21239724c212f",
+      "post_sha256": "9e6d523ff769f26a80489e971f72e28aa614ed414ffe26750e65163642b050bc"
+    },
+    "vendor/gpui-component-0.9.1/src/input/syntax_context.rs": {
+      "pre_sha256": "f9684895428cf5ad594889fdfa5c20d40cb1bab08854e09115d39709386b745e",
+      "post_sha256": "88fac5235585fee0505e9efb4e0ad5a9fc64ed487a7a0c447a6595b09e10a750"
+    }
+  }
+}

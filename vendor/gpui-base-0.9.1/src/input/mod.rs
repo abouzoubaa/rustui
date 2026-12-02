@@ -61,6 +61,8 @@ mod mode;
 mod movement;
 #[path = "base/native.rs"]
 mod native;
+#[path = "base/prepaint_reuse.rs"]
+mod prepaint_reuse;
 #[path = "base/rope_ext.rs"]
 mod rope_ext;
 mod scrollbar_presentation;
@@ -130,3 +132,12 @@ pub use ropey::Rope;
 pub use search::{SearchMatcher, SearchSession};
 pub use state::*;
 pub use textarea::{Textarea, TextareaState};
+
+// G5-L3: bounded editor caches on the first visible frame.
+fn trim_editor() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        gpui::fast_g5_profile_enabled()
+            || std::env::var("RUSTUI_G5_TRIM_EDITOR").as_deref() == Ok("1")
+    })
+}

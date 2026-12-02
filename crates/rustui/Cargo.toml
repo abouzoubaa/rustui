@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Standalone declarative GUI framework built on GPUI"
 
 [features]
+p2-counters = ["gpui/test-support"]
 test-support = ["gpui/test-support"]
 
 [dependencies]
@@ -29,3 +30,6 @@ gpui_web = { package = "gpui-pre-web", path = "../rustui-gpui-web", version = "=
 [dev-dependencies]
 cosmic-text = "=0.19.0"
 gpui = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

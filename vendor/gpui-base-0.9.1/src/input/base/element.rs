@@ -25,6 +25,7 @@ use super::{
     InputBaseState, PrepaintCaretGeometry, RangeDecorationStyle, TextDecoration,
     layout::{LastLayout, WhitespaceIndicators},
     mode::LayoutMode,
+    prepaint_reuse::{self, LayoutRows, RowReuse, RunCursor, ShapeSettings},
     tab_stops::{expand_tabs, expanded_width, tab_stop_width},
 };
 
@@ -179,7 +180,7 @@ struct EditorScrollbarLayout {
 /// prepaint reuses the stored width instead of copying the line and asking
 /// the text system for it again on every frame.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct LongestLineKey {
+struct LongestLineKey {
     document_revision: u64,
     row: usize,
     len: usize,
@@ -187,6 +188,13 @@ pub(super) struct LongestLineKey {
     text_size: Pixels,
     wrap_width: Option<Pixels>,
     tab_size: usize,
+}
+
+pub(super) struct LongestLineMeasurement {
+    key: LongestLineKey,
+    candidate_width: Pixels,
+    observed_width: Pixels,
+    content: Option<SharedString>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2681,56 +2689,159 @@ impl<M: InputModeKind> TextElement<M> {
 
             debug_assert_eq!(line_item.len(), line_text.len());
 
-            let mut wrapped_lines: SmallVec<[ShapedLine; 1]> = SmallVec::with_capacity(1);
-            let mut line_has_background = false;
-
-            for range in &line_item.wrapped_lines {
-                let line_runs = runs_for_range(runs, run_offset, &range);
-                let line_runs = if bg_segments.is_empty() {
-                    line_runs
-                } else {
-                    split_runs_by_bg_segments(
-                        last_layout.visible_line_byte_offsets[vi] + (range.start),
-                        &line_runs,
-                        bg_segments,
-                    )
-                };
-
-                let sub_line: SharedString = line_text[range.clone()].to_string().into();
-                let line_runs =
-                    align_runs_to_char_boundaries(&sub_line, &line_runs).unwrap_or(line_runs);
-                let mut shaped_line = window
-                    .text_system()
-                    .shape_line(sub_line, font_size, &line_runs, None);
-                expand_tabs(&mut shaped_line, tab_stop);
-
-                line_has_background |= has_background(&line_runs);
-                wrapped_lines.push(shaped_line);
-            }
-
-            // Use the first visual line's indentation width for continuation lines.
-            let wrap_indent = if line_item.indent > 0 && wrapped_lines.len() > 1 {
-                let indent_byte_len = line_text
-                    .char_indices()
-                    .nth(line_item.indent as usize)
-                    .map(|(ix, _)| ix)
-                    .unwrap_or(line_text.len());
-                wrapped_lines[0].x_for_index(indent_byte_len)
-            } else {
-                px(0.)
-            };
-
-            let line_layout = LineLayout::new()
-                .lines(wrapped_lines)
-                .wrap_indent(wrap_indent)
-                .with_background(line_has_background)
-                .with_whitespaces(whitespace_indicators.clone());
+            let line_layout = Self::shape_plain_line(
+                &line_text,
+                &line_item.wrapped_lines,
+                line_item.indent,
+                runs,
+                run_offset,
+                bg_segments,
+                last_layout.visible_line_byte_offsets[vi],
+                &whitespace_indicators,
+                font_size,
+                tab_stop,
+                window,
+            );
             lines.push(line_layout);
 
             // +1 for the `\n`
             run_offset += line_text.len() + 1;
         }
 
+        lines
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shape_plain_line(
+        line_text: &str,
+        wraps: &[Range<usize>],
+        indent: u32,
+        runs: &[TextRun],
+        run_offset: usize,
+        bg_segments: &[(Range<usize>, Hsla)],
+        line_start: usize,
+        whitespace_indicators: &Option<WhitespaceIndicators>,
+        font_size: Pixels,
+        tab_stop: Pixels,
+        window: &mut Window,
+    ) -> LineLayout {
+        let mut wrapped_lines: SmallVec<[ShapedLine; 1]> = SmallVec::with_capacity(1);
+        let mut line_has_background = false;
+
+        for range in wraps {
+            let line_runs = runs_for_range(runs, run_offset, range);
+            let line_runs = if bg_segments.is_empty() {
+                line_runs
+            } else {
+                split_runs_by_bg_segments(line_start + range.start, &line_runs, bg_segments)
+            };
+
+            let sub_line: SharedString = line_text[range.clone()].to_string().into();
+            let line_runs =
+                align_runs_to_char_boundaries(&sub_line, &line_runs).unwrap_or(line_runs);
+            let mut shaped_line = window
+                .text_system()
+                .shape_line(sub_line, font_size, &line_runs, None);
+            expand_tabs(&mut shaped_line, tab_stop);
+
+            line_has_background |= has_background(&line_runs);
+            wrapped_lines.push(shaped_line);
+        }
+
+        // Use the first visual line's indentation width for continuation lines.
+        let wrap_indent = if indent > 0 && wrapped_lines.len() > 1 {
+            let indent_byte_len = line_text
+                .char_indices()
+                .nth(indent as usize)
+                .map(|(ix, _)| ix)
+                .unwrap_or(line_text.len());
+            wrapped_lines[0].x_for_index(indent_byte_len)
+        } else {
+            px(0.)
+        };
+
+        LineLayout::new()
+            .lines(wrapped_lines)
+            .wrap_indent(wrap_indent)
+            .with_background(line_has_background)
+            .with_whitespaces(whitespace_indicators.clone())
+    }
+
+    fn reuse_plain_lines(
+        state: &InputBaseState<M>,
+        layout: &LastLayout,
+        font_size: Pixels,
+        runs: &[TextRun],
+        whitespace: &Option<WhitespaceIndicators>,
+        window: &mut Window,
+    ) -> LayoutRows {
+        let font = window.text_style().font();
+        let tab_size = state.mode.tab_size().tab_size;
+        let settings = ShapeSettings {
+            window: window.window_handle().window_id(),
+            scale: window.scale_factor(),
+            font: font.clone(),
+            size: font_size,
+            content_width: layout.content_width,
+            wrap_width: layout.wrap_width,
+            wrapping_indent: layout.wrapping_indent,
+            tab_size,
+            whitespace_color: whitespace.as_ref().map(|_| {
+                state
+                    .editor_style
+                    .editor_invisible
+                    .unwrap_or(state.editor_style.muted_foreground)
+            }),
+        };
+        let prior = state
+            .last_layout
+            .as_ref()
+            .map(|prior| (&prior.lines, prior.visible_buffer_lines.as_slice()));
+        let mut rows = RowReuse::new(
+            prior,
+            settings,
+            layout.visible_buffer_lines.len(),
+            state.text.lines_len(),
+        );
+        let mut cursor = RunCursor::new(runs);
+        let mut offset = 0;
+        let mut tab_stop = None;
+        for (index, &row) in layout.visible_buffer_lines.iter().enumerate() {
+            let text = state.text.slice_line(row);
+            let item = state
+                .display_map
+                .line(row)
+                .expect("visible row in wrap map");
+            let len = text.len();
+            rows.line(
+                index,
+                row,
+                text,
+                &item.wrapped_lines,
+                item.indent,
+                cursor.line(offset, len),
+                |text, line_runs| {
+                    let tab_stop = *tab_stop.get_or_insert_with(|| {
+                        tab_stop_width(window.text_system(), &font, font_size, tab_size)
+                    });
+                    Self::shape_plain_line(
+                        text,
+                        &item.wrapped_lines,
+                        item.indent,
+                        line_runs,
+                        0,
+                        &[],
+                        0,
+                        whitespace,
+                        font_size,
+                        tab_stop,
+                        window,
+                    )
+                },
+            );
+            offset += len + 1;
+        }
+        let (lines, _) = rows.finish();
         lines
     }
 
@@ -3186,7 +3297,10 @@ impl<M: InputModeKind> Element for TextElement<M> {
         let (display_text, text_color) = if is_empty {
             (
                 &Rope::from(placeholder.as_str()),
-                dim(state.editor_style.placeholder_foreground.unwrap_or(state.editor_style.muted_foreground)),
+                dim(state
+                    .editor_style
+                    .placeholder_foreground
+                    .unwrap_or(state.editor_style.muted_foreground)),
             )
         } else if state.masked {
             (
@@ -3287,7 +3401,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
             wrapping_indent,
             line_number_width,
             space_width,
-            lines: Rc::new(vec![]),
+            lines: LayoutRows::plain(Vec::new()),
             cursor_bounds: None,
             text_align: state.text_align,
             content_width: bounds.size.width,
@@ -3355,16 +3469,44 @@ impl<M: InputModeKind> Element for TextElement<M> {
         let whitespace_indicators =
             Self::layout_whitespace_indicators(&state, text_size, &text_style, window, cx);
 
-        let lines = Self::layout_lines(
-            &state,
-            &display_text,
-            &last_layout,
-            text_size,
-            &runs,
-            &document_colors,
-            whitespace_indicators,
-            window,
-        );
+        let full_shape = |window: &mut Window, whitespace| {
+            Self::layout_lines(
+                state,
+                display_text,
+                &last_layout,
+                text_size,
+                &runs,
+                &document_colors,
+                whitespace,
+                window,
+            )
+        };
+        let lines = if prepaint_reuse::enabled()
+            && !is_empty
+            && !state.masked
+            && !state.is_single_line()
+            && !state.tokens_visible()
+            && document_colors.is_empty()
+        {
+            let reused = Self::reuse_plain_lines(
+                state,
+                &last_layout,
+                text_size,
+                &runs,
+                &whitespace_indicators,
+                window,
+            );
+            if prepaint_reuse::verify() {
+                let full = full_shape(window, whitespace_indicators.clone());
+                assert_eq!(reused.len(), full.len());
+                for (actual, expected) in reused.iter().zip(&full) {
+                    assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+                }
+            }
+            reused
+        } else {
+            LayoutRows::plain(full_shape(window, whitespace_indicators))
+        };
 
         let mut longest_line_width = wrap_width.unwrap_or(px(0.));
         // 1. Single line
@@ -3397,12 +3539,30 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 wrap_width,
                 tab_size: state.mode.tab_size().tab_size,
             };
-            let cached = state
-                .longest_line_width
-                .take()
-                .filter(|(cached_key, _)| *cached_key == key);
-            longest_line_width = match cached {
-                Some((_, width)) => width.max(widest_laid_out_line),
+            // Keep the previous visible lower bound only for the same
+            // document revision. Across edits, reuse just the exact candidate.
+            let trim = crate::input::trim_editor() && longest_line.len() <= 4096;
+            let cached = state.longest_line_width.take();
+            let previous_visible = cached
+                .as_ref()
+                .filter(|prior| prior.key == key)
+                .map_or(px(0.), |prior| prior.observed_width);
+            let cached = cached.filter(|prior| {
+                if prior.key == key {
+                    return true;
+                }
+                if !trim {
+                    return false;
+                }
+                let mut compatible = prior.key.clone();
+                compatible.document_revision = key.document_revision;
+                compatible == key
+                    && prior.content.as_ref().is_some_and(|prior| {
+                        longest_line.chunks().flat_map(str::bytes).eq(prior.bytes())
+                    })
+            });
+            let (candidate_width, content) = match cached {
+                Some(prior) => (prior.candidate_width, prior.content),
                 None => {
                     let longest_line: SharedString = longest_line.to_string().into();
                     let tab_stop =
@@ -3420,12 +3580,21 @@ impl<M: InputModeKind> Element for TextElement<M> {
                         }],
                         wrap_width,
                     );
-                    expanded_width(&shaped, &longest_line, tab_stop).max(widest_laid_out_line)
+                    (
+                        expanded_width(&shaped, &longest_line, tab_stop),
+                        trim.then_some(longest_line),
+                    )
                 }
             };
-            state
-                .longest_line_width
-                .set(Some((key, longest_line_width)));
+            longest_line_width = candidate_width
+                .max(widest_laid_out_line)
+                .max(previous_visible);
+            state.longest_line_width.set(Some(LongestLineMeasurement {
+                key,
+                candidate_width,
+                observed_width: longest_line_width,
+                content,
+            }));
         }
         if state.tokens_visible() {
             longest_line_width = if let Some(width) = wrap_width {
@@ -3437,7 +3606,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
                     .map_or(px(0.), |cache| cache.unwrapped_width)
             };
         }
-        last_layout.lines = Rc::new(lines);
+        last_layout.lines = lines;
 
         let (ghost_first_line, ghost_lines) = Self::layout_inline_completion(
             state,
@@ -3790,6 +3959,11 @@ impl<M: InputModeKind> Element for TextElement<M> {
     ) {
         let (focus_handle, show_cursor, disabled, editor_style, editor_paddings) = {
             let state = self.state.read(cx);
+            if gpui::fast_draw_first_enabled() {
+                state
+                    .last_painted_revision
+                    .set(Some(state.document_revision));
+            }
             (
                 state.focus_handle.clone(),
                 state.show_cursor(window, cx),
@@ -3938,7 +4112,10 @@ impl<M: InputModeKind> Element for TextElement<M> {
             }
 
             for path in prepaint.selection_paths.drain(..) {
-                window.paint_path(path, editor_style.selection);
+                let rect = path.bounds;
+                window.paint_with_declared_damage(rect, rect.origin, 0, |w| {
+                    w.paint_path(path, editor_style.selection)
+                });
             }
 
             // Paint hover highlight
@@ -3961,11 +4138,56 @@ impl<M: InputModeKind> Element for TextElement<M> {
         // Track the y-position of the cursor row for positioning the first line suffix
         let mut cursor_row_y = None;
 
-        for (line, &buffer_line) in prepaint
+        let declared = gpui::Window::declared_damage_enabled();
+        let tail = if declared {
+            let state = self.state.read(cx);
+            let layout = &prepaint.last_layout;
+            let count = state.text.lines_len();
+            let edit = state.damage_edit_row.take();
+            let mut previous = state.damage_previous_layout.borrow_mut();
+            let first = previous
+                .as_ref()
+                .and_then(|(old_count, old_first, old_height, old)| {
+                    layout.lines.iter().enumerate().find_map(|(i, line)| {
+                        let old_line = old.get(i)?;
+                        let row_moved =
+                            i == 0 && Some(old_first) != layout.visible_buffer_lines.first();
+                        let reflow =
+                            old_line.size(*old_height).height != line.size(line_height).height;
+                        let changed = old.damage_revision(i) != layout.lines.damage_revision(i);
+                        (row_moved || reflow || (*old_count != count && changed)).then_some(i)
+                    })
+                });
+            let structural = previous.as_ref().and_then(|(old_count, ..)| {
+                if *old_count == count {
+                    return None;
+                }
+                let row = edit.unwrap_or(0);
+                let i = layout
+                    .visible_buffer_lines
+                    .partition_point(|visible| *visible < row);
+                (i < layout.lines.len()).then_some(i)
+            });
+            let first = match (first, structural) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            *previous = Some((
+                count,
+                layout.visible_buffer_lines.first().copied().unwrap_or(0),
+                layout.line_height,
+                layout.lines.clone(),
+            ));
+            first
+        } else {
+            None
+        };
+        for (i, (line, &buffer_line)) in prepaint
             .last_layout
             .lines
             .iter()
             .zip(prepaint.last_layout.visible_buffer_lines.iter())
+            .enumerate()
         {
             let row = buffer_line;
             let line_y = origin.y + offset_y;
@@ -3975,14 +4197,43 @@ impl<M: InputModeKind> Element for TextElement<M> {
             );
 
             // Paint the actual line
-            _ = line.paint(
-                p,
-                line_height,
-                text_align,
-                Some(prepaint.last_layout.content_width),
-                window,
-                cx,
-            );
+            let paint = |window: &mut Window| {
+                _ = line.paint(
+                    p,
+                    line_height,
+                    text_align,
+                    Some(prepaint.last_layout.content_width),
+                    window,
+                    cx,
+                );
+            };
+            if declared && let Some(revision) = prepaint.last_layout.lines.damage_revision(i) {
+                let mut height = line.size(line_height).height;
+                if Some(i) == tail {
+                    height = height.max(input_bounds.bottom() - line_y);
+                    window.declare_damage_rect(Bounds::new(
+                        point(input_bounds.left(), line_y),
+                        size(input_bounds.size.width, height),
+                    ));
+                }
+                let rect = Bounds::new(
+                    point(input_bounds.left(), line_y),
+                    size(input_bounds.size.width, height),
+                );
+                let alignment = match text_align {
+                    TextAlign::Left => 0,
+                    TextAlign::Center => 1,
+                    TextAlign::Right => 2,
+                };
+                let revision = revision
+                    .checked_mul(4)
+                    .expect("shaped row revision overflow")
+                    | alignment;
+                window.paint_with_declared_damage(rect, p, revision, paint);
+            } else {
+                let mut paint = paint;
+                paint(window);
+            }
             offset_y += line.size(line_height).height;
 
             if Some(row) == prepaint.current_row {
@@ -4030,10 +4281,10 @@ impl<M: InputModeKind> Element for TextElement<M> {
         // Paint blinking cursors (shared blink state for all carets)
         if focused && show_cursor {
             for cursor_info in prepaint.cursor_infos_with_scroll() {
-                window.paint_quad(fill(
-                    snap_caret_to_device_pixels(cursor_info.bounds, window.scale_factor()),
-                    editor_style.caret,
-                ));
+                let rect = snap_caret_to_device_pixels(cursor_info.bounds, window.scale_factor());
+                window.paint_with_declared_damage(rect, rect.origin, 0, |w| {
+                    w.paint_quad(fill(rect, editor_style.caret))
+                });
             }
         }
 

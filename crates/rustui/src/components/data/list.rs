@@ -187,6 +187,8 @@ impl ListDelegate for StringListDelegate {
     ) -> Option<Self::Item> {
         let source_index = self.source_index(index)?;
         let label = SharedString::from(self.items.get(source_index)?.clone());
+        #[cfg(feature = "p2-counters")]
+        crate::p2_counters::rendered_list_row();
         Some(
             ListItem::new(("rustui-list-row", source_index))
                 .h(px(self.row_height))
@@ -404,7 +406,7 @@ impl View for ListView {
             )
         };
         owner_selection.set(self.selection.value());
-        let marker = owner_selection.clone();
+        let marker = owner_selection;
         let current_request = requested_selection.clone();
         replace_selection_updater(
             &selection_update,

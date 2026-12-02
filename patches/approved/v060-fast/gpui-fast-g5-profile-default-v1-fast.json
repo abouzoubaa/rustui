@@ -1,0 +1,15 @@
+{
+  "name": "gpui-fast-g5-profile-default-v1-fast",
+  "patch": "gpui-fast-g5-profile-default-v1-fast.patch",
+  "patch_sha256": "9f9d8c5c291b61985829eb359334fff1be2e8d85009fac9dd0afd39c1008b538",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "47036bcf86919dab406c7b6bded9614e17d13ae2ad742a0d86b646472adec6ed",
+      "post_sha256": "642cb491d30f9dddd3497acacd945ce72d5381f4feef53a6f5be4f0b9792d565"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/g5_profile.rs": {
+      "pre_sha256": "7e5639deca189d4826e44a806673947830419a7f42e0879d303ae1825637bfd0",
+      "post_sha256": "6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5"
+    }
+  }
+}

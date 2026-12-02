@@ -123,7 +123,6 @@ impl DispatchPhase {
 }
 
 pub(crate) struct WindowInvalidatorInner {
-    #[cfg(feature = "profiler")]
     pub window_id: WindowId,
     pub dirty: bool,
     pub draw_phase: DrawPhase,
@@ -155,7 +154,6 @@ impl WindowInvalidator {
     pub fn new(#[allow(unused_variables)] window_id: WindowId) -> Self {
         WindowInvalidator {
             inner: Rc::new(RefCell::new(WindowInvalidatorInner {
-                #[cfg(feature = "profiler")]
                 window_id,
                 dirty: true,
                 draw_phase: DrawPhase::None,
@@ -176,6 +174,10 @@ impl WindowInvalidator {
             #[cfg(feature = "profiler")]
             let dirty_at = Self::record_frame_dirty(&mut inner);
             let became_dirty = !inner.dirty;
+            crate::fast::native_scheduler::trace_point(
+                "notify",
+                crate::fast::native_scheduler::cause(),
+            );
             inner.dirty = true;
             let waker = became_dirty.then(|| inner.platform_waker.clone()).flatten();
             #[cfg(feature = "profiler")]
@@ -187,6 +189,12 @@ impl WindowInvalidator {
             }
             cx.push_effect(Effect::Notify { emitter: entity });
             if let Some(waker) = waker {
+                let _wake = crate::fast::native_scheduler::fast_wake_cause(
+                    match crate::fast::native_scheduler::cause() {
+                        0 => 5,
+                        cause => cause,
+                    },
+                );
                 waker();
             }
             true
@@ -217,6 +225,12 @@ impl WindowInvalidator {
             profiler::journal::record_frame_pending(window_id, dirty_at);
         }
         if let Some(waker) = waker {
+            let _wake = crate::fast::native_scheduler::fast_wake_cause(
+                match crate::fast::native_scheduler::cause() {
+                    0 => 5,
+                    cause => cause,
+                },
+            );
             waker();
         }
     }
@@ -353,7 +367,7 @@ thread_local! {
 /// arrive re-entrantly while a draw is already on the stack (e.g. via nested
 /// message pumping in the Windows window procedure), instead of running a
 /// nested draw or panicking on the already-borrowed App.
-fn draw_in_progress() -> bool {
+pub(crate) fn draw_in_progress() -> bool {
     CURRENT_ELEMENT_ARENA.with(|current| current.get().is_some())
 }
 
@@ -1354,42 +1368,13 @@ pub(crate) struct InputRateTracker {
 
 // Opt-in frame recording for native acceptance; no clock reads when disabled.
 fn f0_frame_start() -> Option<std::time::Instant> {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    ENABLED
-        .get_or_init(|| std::env::var("RUSTUI_FRAME_LOG").as_deref() == Ok("1"))
-        .then(std::time::Instant::now)
+    crate::fast::frame_recorder::start()
 }
 fn f0_phase_start() -> Option<std::time::Instant> {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ENABLED.get_or_init(|| std::env::var("RUSTUI_FRAME_PROFILE").as_deref() == Ok("1")) { f0_frame_start() } else { None }
+    crate::fast::frame_recorder::phase_start()
 }
-fn f0_frame_record(window: WindowId, event: &str, start: Option<std::time::Instant>) {
-    let Some(start) = start else { return };
-    let end = std::time::Instant::now();
-    static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let origin = *ORIGIN.get_or_init(|| start);
-    thread_local! {
-        static LAST: std::cell::RefCell<std::collections::HashMap<WindowId, std::time::Instant>> =
-            std::cell::RefCell::new(std::collections::HashMap::new());
-    }
-    let gap = if event == "present" {
-        LAST.with(|last| {
-            last.borrow_mut()
-                .insert(window, end)
-                .map(|previous| end.duration_since(previous).as_secs_f64() * 1000.0)
-        })
-    } else {
-        None
-    };
-    eprintln!(
-        "RUSTUI_FRAME_LOG {{\"event\":\"{}\",\"window\":\"{:?}\",\"time_ms\":{:.6},\"cpu_ms\":{:.6},\"gap_ms\":{},\"epoch_ms\":{:.6}}}",
-        event,
-        window,
-        end.duration_since(origin).as_secs_f64() * 1000.0,
-        end.duration_since(start).as_secs_f64() * 1000.0,
-        gap.map_or_else(|| "null".into(), |gap| format!("{gap:.6}")),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0
-    );
+fn f0_frame_record(window: WindowId, event: &'static str, start: Option<std::time::Instant>) {
+    crate::fast::frame_recorder::record(window, event, start);
 }
 
 const FRAME_INTERVAL_TOLERANCE: Duration = Duration::from_millis(1);
@@ -1995,6 +1980,16 @@ impl Window {
                 let force_render =
                     mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
+                if !force_render
+                    && crate::fast::immediate_present::route_native_frame_callback(
+                        handle.window_id(),
+                        invalidator.is_dirty()
+                            || needs_present.get()
+                            || !next_frame_callbacks.borrow().is_empty(),
+                    )
+                {
+                    return;
+                }
                 let power_state = handle
                     .update(&mut cx, |_, _, cx| (cx.thermal_state(), cx.power_mode()))
                     .with_context(|| {
@@ -2008,6 +2003,10 @@ impl Window {
                 // Keep presenting briefly after high-rate input to prevent display
                 // underclocking, but subject to the same power limits as redraws.
                 let high_rate_input = input_rate_tracker.borrow_mut().is_high_rate();
+                let _present_hint = crate::fast::present_hint::for_request(
+                    request_frame_options.require_presentation,
+                    high_rate_input,
+                );
                 let has_next_frame_callbacks = !next_frame_callbacks.borrow().is_empty();
                 let has_frame_demand = invalidator.is_dirty()
                     || force_render
@@ -2016,6 +2015,17 @@ impl Window {
                     || needs_present.get()
                     || high_rate_input;
 
+                if crate::fast::immediate_present::scheduled(
+                    handle,
+                    force_render
+                        || (!crate::fast_coalesce_enabled()
+                            && (request_frame_options.require_presentation
+                                || needs_present.get()
+                                || high_rate_input)),
+                    &mut cx,
+                ) {
+                    return;
+                }
                 let should_throttle = !request_frame_options.require_presentation;
                 let inactive_without_high_rate_input =
                     should_throttle && !active.get() && !high_rate_input;
@@ -2105,6 +2115,12 @@ impl Window {
                                     // atlas tile references after a GPU device recovery.
                                     window.refresh();
                                 }
+                                if !force_render
+                                    && !crate::fast::change_present::before_build(window, cx)
+                                {
+                                    return;
+                                }
+                                crate::fast::change_present::configure(window, cx);
                                 let arena_clear_needed = window.draw(cx);
                                 window.present();
                                 arena_clear_needed.clear(cx);
@@ -2161,6 +2177,7 @@ impl Window {
             }
         }));
         invalidator.set_platform_waker(platform_window.frame_waker());
+        crate::fast::immediate_present::install(handle, platform_window.as_ref(), cx);
         platform_window.on_visual_viewport_changed(Box::new({
             let mut cx = cx.to_async();
             move || {
@@ -2663,6 +2680,10 @@ impl Window {
 
     /// Mark the window as dirty, scheduling it to be redrawn on the next frame.
     pub fn refresh(&mut self) {
+        crate::fast::native_scheduler::trace_point(
+            "refresh",
+            crate::fast::native_scheduler::cause(),
+        );
         if self.invalidator.not_drawing() {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
@@ -2671,6 +2692,7 @@ impl Window {
 
     /// Close this window.
     pub fn remove_window(&mut self) {
+        crate::fast::immediate_present::close(self.handle.window_id());
         self.removed = true;
     }
 
@@ -3696,7 +3718,7 @@ impl Window {
         self.invalidator.debug_assert_paint();
         let underline = self.underline(origin, width, style);
         if exclusions.is_empty() {
-            self.next_frame.scene.insert_primitive(underline);
+            self.fast_damage_insert_primitive(underline);
             return;
         }
 
@@ -3714,13 +3736,13 @@ impl Window {
             })
             .collect::<SmallVec<[_; 4]>>();
         if exclusions.is_empty() {
-            self.next_frame.scene.insert_primitive(underline);
+            self.fast_damage_insert_primitive(underline);
             return;
         }
         exclusions.sort_unstable_by_key(|span| span.start);
 
         let mut paint_span = |start, end| {
-            self.next_frame.scene.insert_primitive(Underline {
+            self.fast_damage_insert_primitive(Underline {
                 content_mask: ContentMask {
                     bounds: Bounds::from_corners(
                         point(start, bounds.top()),
@@ -3989,13 +4011,17 @@ impl Window {
         self.text_system().finish_frame();
         crate::fast::global_id::GlobalIdCache::finish_frame(&mut self.global_ids);
         crate::fast::retained::finish_retained_frame(self);
+        let close_phase = crate::fast::frame_recorder::close_phase();
         self.next_frame.finish(&mut self.rendered_frame);
+        f0_frame_record(self.handle.window_id(), "r3_scene_finish", close_phase);
 
         self.invalidator.set_phase(DrawPhase::Focus);
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        let close_phase = crate::fast::frame_recorder::close_phase();
         self.next_frame.clear();
+        f0_frame_record(self.handle.window_id(), "r3_scene_clear", close_phase);
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
         let mut focus_before_listeners = self.focus;
@@ -4086,12 +4112,13 @@ impl Window {
     }
 
     #[profiling::function]
-    fn present(&mut self) {
+    pub(crate) fn present(&mut self) {
         let f0_frame = f0_frame_start();
         #[cfg(feature = "profiler")]
         let _foreground_turn = profiler::journal::foreground_turn();
         #[cfg(feature = "profiler")]
         let present_start = Instant::now();
+        let _order = crate::fast::present_order::present_scope(self.handle.window_id());
         crate::fast::composition::present(self);
         #[cfg(feature = "profiler")]
         self.window_profiler.record_present(
@@ -4101,7 +4128,9 @@ impl Window {
             !self.next_frame_callbacks.borrow().is_empty(),
         );
         f0_frame_record(self.handle.window_id(), "present", f0_frame);
+        crate::fast::frame_recorder::after_present();
         self.needs_present.set(false);
+        crate::fast::present_order::retry(self);
         profiling::finish_frame!();
     }
 
@@ -4262,6 +4291,7 @@ impl Window {
         self.paint_inspector_hitbox(cx);
         crate::fast::stats::FramePhaseTimes::end_paint(&mut self.fast_layout.phase_times);
         f0_frame_record(self.handle.window_id(), "paint", f0_paint);
+        crate::fast::present_order::painted(self.handle.window_id());
 
         #[cfg(feature = "profiler")]
         self.window_profiler
@@ -5102,7 +5132,7 @@ impl Window {
                 continue;
             }
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
-            self.next_frame.scene.insert_primitive(Shadow {
+            self.fast_damage_insert_primitive(Shadow {
                 order: 0,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(shadow_bounds),
@@ -5147,7 +5177,7 @@ impl Window {
                 bottom_right: (corner_radii.bottom_right - shadow.spread_radius).max(zero),
                 bottom_left: (corner_radii.bottom_left - shadow.spread_radius).max(zero),
             };
-            self.next_frame.scene.insert_primitive(Shadow {
+            self.fast_damage_insert_primitive(Shadow {
                 order: 0,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(hole),
@@ -5228,7 +5258,7 @@ impl Window {
         };
 
         if !quad.background.is_transparent() {
-            self.next_frame.scene.insert_primitive(quad);
+            self.fast_damage_insert_primitive(quad);
             return;
         }
 
@@ -5238,7 +5268,7 @@ impl Window {
         let inner_bounds = Self::largest_border_interior(&quad);
 
         if inner_bounds.is_empty() {
-            self.next_frame.scene.insert_primitive(quad);
+            self.fast_damage_insert_primitive(quad);
             return;
         }
 
@@ -5268,7 +5298,7 @@ impl Window {
         for strip in strips {
             let content_mask_bounds = quad.content_mask.bounds.intersect(&strip);
             if !content_mask_bounds.is_empty() {
-                self.next_frame.scene.insert_primitive(Quad {
+                self.fast_damage_insert_primitive(Quad {
                     content_mask: ContentMask {
                         bounds: content_mask_bounds,
                     },
@@ -5290,11 +5320,9 @@ impl Window {
         path.content_mask = content_mask;
         let color: Background = color.into();
         path.color = color.opacity(opacity);
-        self.next_frame
-            .scene
-            .insert_primitive(crate::fast::layers::paint::snap_path(
-                path.scale(scale_factor),
-            ));
+        self.fast_damage_insert_primitive(crate::fast::layers::paint::snap_path(
+            path.scale(scale_factor),
+        ));
     }
 
     /// Paint an underline into the scene for the next frame at the current z-index.
@@ -5308,7 +5336,7 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
         let underline = self.underline(origin, width, style);
-        self.next_frame.scene.insert_primitive(underline);
+        self.fast_damage_insert_primitive(underline);
     }
 
     /// Paint a strikethrough into the scene for the next frame at the current z-index.
@@ -5330,7 +5358,7 @@ impl Window {
         };
         let opacity = self.element_opacity();
 
-        self.next_frame.scene.insert_primitive(Underline {
+        self.fast_damage_insert_primitive(Underline {
             order: 0,
             pad: 0,
             bounds,
@@ -5393,7 +5421,7 @@ impl Window {
             let content_mask = self.snapped_content_mask();
 
             if subpixel_rendering {
-                self.next_frame.scene.insert_primitive(SubpixelSprite {
+                self.fast_damage_insert_primitive(SubpixelSprite {
                     order: 0,
                     pad: 0,
                     bounds,
@@ -5403,7 +5431,7 @@ impl Window {
                     transformation: TransformationMatrix::unit(),
                 });
             } else {
-                self.next_frame.scene.insert_primitive(MonochromeSprite {
+                self.fast_damage_insert_primitive(MonochromeSprite {
                     order: 0,
                     pad: 0,
                     bounds,
@@ -5484,7 +5512,7 @@ impl Window {
             let content_mask = self.snapped_content_mask();
             let opacity = self.element_opacity();
 
-            self.next_frame.scene.insert_primitive(PolychromeSprite {
+            self.fast_damage_insert_primitive(PolychromeSprite {
                 order: 0,
                 pad: 0,
                 grayscale: false.into(),
@@ -5550,7 +5578,7 @@ impl Window {
             .map_origin(|value| ScaledPixels(round_half_toward_zero(value.0)))
             .map_size(|size| size.ceil());
 
-        self.next_frame.scene.insert_primitive(MonochromeSprite {
+        self.fast_damage_insert_primitive(MonochromeSprite {
             order: 0,
             pad: 0,
             bounds: final_bounds,
@@ -5656,7 +5684,7 @@ impl Window {
             .scale(self.scale_factor());
         let opacity = self.element_opacity();
 
-        self.next_frame.scene.insert_primitive(PolychromeSprite {
+        self.fast_damage_insert_primitive(PolychromeSprite {
             order: 0,
             pad: 0,
             grayscale: grayscale.into(),
@@ -5684,7 +5712,7 @@ impl Window {
 
         let bounds = self.snap_bounds(bounds);
         let content_mask = self.snapped_content_mask();
-        self.next_frame.scene.insert_primitive(PaintSurface {
+        self.fast_damage_insert_primitive(PaintSurface {
             order: 0,
             bounds,
             content_mask,
@@ -5887,7 +5915,7 @@ impl Window {
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         self.rendered_entity_stack.push(id);
-        let result = f(self);
+        let result = crate::fast::damage::replay::with_view(id, || f(self));
         self.rendered_entity_stack.pop();
         result
     }
@@ -6141,6 +6169,8 @@ impl Window {
     /// Dispatch a mouse, keyboard, or touch event on the window.
     #[profiling::function]
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
+        crate::fast::frame_pacing::input(self.handle.window_id(), &event);
+        crate::fast::immediate_present::before_input(self, cx);
         #[cfg(feature = "profiler")]
         self.window_profiler.begin_input(event.kind_name());
         let update_count_before = self.invalidator.update_count();
@@ -6312,6 +6342,7 @@ impl Window {
         // is the last chance for drag listeners to see the pointer leave and reset their state.
         self.promote_external_drag_to_platform(&event, cx);
 
+        crate::fast::immediate_present::after_input(self, cx);
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
         if caused_invalidation {
             self.input_rate_tracker.borrow_mut().record_input();
@@ -6580,6 +6611,10 @@ impl Window {
 
     fn dispatch_key_event(&mut self, event: &dyn Any, cx: &mut App) {
         if self.invalidator.is_dirty() {
+            crate::fast::native_scheduler::trace_point(
+                "keyboard_rebuild",
+                u8::from(event.is::<crate::KeyUpEvent>()),
+            );
             self.draw(cx).clear(cx);
         }
 

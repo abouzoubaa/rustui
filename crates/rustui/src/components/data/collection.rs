@@ -84,12 +84,12 @@ impl std::ops::Deref for ValidatedIds {
 
 fn validated_ids<T>(items: &Rc<[CollectionItem<T>]>) -> Arc<ValidatedIds> {
     let pointer = items.as_ptr() as usize;
-    if let Some(first) = items.first() {
-        if let Some(cached) = first.validation.lock().unwrap().upgrade() {
-            if cached.pointer == pointer && cached.len == items.len() {
-                return cached;
-            }
-        }
+    if let Some(first) = items.first()
+        && let Some(cached) = first.validation.lock().unwrap().upgrade()
+        && cached.pointer == pointer
+        && cached.len == items.len()
+    {
+        return cached;
     }
     let result = Arc::new(ValidatedIds {
         pointer,
@@ -267,7 +267,7 @@ fn next_selection(
         "escape" => return Some(None),
         "home" => 0,
         "end" => ids.len().saturating_sub(1),
-        "up" => index.map_or(ids.len().saturating_sub(1), |i| i.saturating_sub(1)),
+        "up" => index.map_or_else(|| ids.len().saturating_sub(1), |i| i.saturating_sub(1)),
         "down" => index.map_or(0, |i| (i + 1).min(ids.len().saturating_sub(1))),
         _ => return None,
     };
@@ -285,7 +285,7 @@ fn keyboard_event_eligible(
     focused: bool,
     prefer_character_input: bool,
     ime_in_progress: bool,
-    modifiers: &Modifiers,
+    modifiers: Modifiers,
 ) -> bool {
     focused
         && !prefer_character_input
@@ -354,12 +354,11 @@ impl CollectionState {
     }
 
     fn keyboard(&self, event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
-        let modifiers = &event.keystroke.modifiers;
         if !keyboard_event_eligible(
             self.focus.is_focused(window),
             event.prefer_character_input,
             event.keystroke.is_ime_in_progress(),
-            modifiers,
+            event.keystroke.modifiers,
         ) {
             return;
         }
@@ -589,7 +588,7 @@ impl<T: 'static, V: View, F: Fn(usize, &T) -> V + 'static> View for Collection<T
                 let target = Rc::new(RefCell::new(None));
                 let read_target = target.clone();
                 let expected = Rc::new(RefCell::new(requested.clone()));
-                let update_expected = expected.clone();
+                let update_expected = expected;
                 let update = context.binding_updater(binding.clone(), move |current| {
                     let desired = read_target.borrow();
                     update_selection(current, &update_expected, &desired)
@@ -614,11 +613,10 @@ impl<T: 'static, V: View, F: Fn(usize, &T) -> V + 'static> View for Collection<T
                 let snapshot_same = state.snapshot.as_ref().and_then(|old| old.downcast_ref::<Rc<[CollectionItem<T>]>>()).is_some_and(|old| Rc::ptr_eq(old, &self.items));
                 let resized = !snapshot_same || state.row_height != self.row_height;
                 state.row_height = self.row_height;
-                if resized || state.selected != selected || previous_index != next_index {
-                    if let Some(index) = next_index {
+                if (resized || state.selected != selected || previous_index != next_index)
+                    && let Some(index) = next_index {
                         reveal_selected_row(&state.scroll, index);
                     }
-                }
                 if resized {
                     state.retained.prune_cells(&ids.iter().cloned().collect());
                     state.generation = state.generation.wrapping_add(1);
@@ -956,7 +954,7 @@ mod tests {
         });
         let (model, prepaints) = model;
         let mut replayed = false;
-        for frame in 0..12 {
+        for _frame in 0..12 {
             let before = prepaints.get();
             window.update(|window, app| {
                 assert!(
@@ -1564,10 +1562,10 @@ mod tests {
     #[test]
     fn keyboard_event_filter_rejects_unfocused_text_ime_and_modified_input() {
         let plain = Modifiers::default();
-        assert!(keyboard_event_eligible(true, false, false, &plain));
-        assert!(!keyboard_event_eligible(false, false, false, &plain));
-        assert!(!keyboard_event_eligible(true, true, false, &plain));
-        assert!(!keyboard_event_eligible(true, false, true, &plain));
+        assert!(keyboard_event_eligible(true, false, false, plain));
+        assert!(!keyboard_event_eligible(false, false, false, plain));
+        assert!(!keyboard_event_eligible(true, true, false, plain));
+        assert!(!keyboard_event_eligible(true, false, true, plain));
 
         for modifiers in [
             Modifiers {
@@ -1584,7 +1582,7 @@ mod tests {
                 ..plain
             },
         ] {
-            assert!(!keyboard_event_eligible(true, false, false, &modifiers));
+            assert!(!keyboard_event_eligible(true, false, false, modifiers));
         }
     }
 

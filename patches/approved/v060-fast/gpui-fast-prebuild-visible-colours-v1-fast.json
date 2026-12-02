@@ -1,0 +1,31 @@
+{
+  "name": "gpui-fast-prebuild-visible-colours-v1-fast",
+  "patch": "gpui-fast-prebuild-visible-colours-v1-fast.patch",
+  "patch_sha256": "8b0794f2f03dbc7e447fe5cb147d33b99f10f02d25baabc03a3c236c430ff0ec",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "17820a07980a4233620853d0a9f980f1341ec65b2b1dcced142ac6323893a848",
+      "post_sha256": "a0839c755d8589088ad75e70c37927c3498c436653a4d2ab620ec5aefa2428ef"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/change_present.rs": {
+      "pre_sha256": "860938c75c29fc1acd779695ae4b991d5a69369fd00f09ff8ba31a7ba11649e7",
+      "post_sha256": "4f15efc596c8a23a884618744277227090d88f557e1fb15e9b33432a4bfca8dc"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/immediate_present.rs": {
+      "pre_sha256": "62de74b8ffa6b88dd4f5ac184653beb8371ceec9c542c33c6898367c2977fcd8",
+      "post_sha256": "70e444b31bb2f849ee8460c1c80bb8eb307695ea453e5573d0f5c76b559cb26d"
+    },
+    "vendor/gpui-fast-0.1.14/src/platform.rs": {
+      "pre_sha256": "28a1da4564105e291799c027bf009498061c5451d0335a75f607043506402de5",
+      "post_sha256": "635b9464257f5e073db31e00d4e039fa1dcfe0daec5e85c533e3b82574ba35cd"
+    },
+    "vendor/gpui-fast-macos-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "12bc32f9eefae5b27b0785d6afcb6847414323f6cf75e55a12c3b39e2b77d06f",
+      "post_sha256": "a3b402c7b7d4b700befea21217afd7b02b972296e5dd400974ea6b9d84f1f785"
+    },
+    "vendor/gpui-fast-macos-0.1.14/src/fast/composition.rs": {
+      "pre_sha256": "4201cdae2320ab5d80311ff2e70cb92db4f0ce780e0fa0539183c974c68ecbe6",
+      "post_sha256": "ffd50b4967d97929275d2ff3d3615ecba713ca6d343d18f19bc9beed332c4dd7"
+    }
+  }
+}

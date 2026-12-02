@@ -135,18 +135,23 @@ pub struct MetalRenderer {
     pub(crate) layer: Option<Retained<CAMetalLayer>>,
     is_apple_gpu: bool,
     pub(crate) is_unified_memory: bool,
-    presents_with_transaction: bool,
+    pub(crate) presents_with_transaction: bool,
     display_link_mode: DisplayLinkMode,
+    immediate: crate::fast::immediate_present::State,
+    frame_ahead: crate::fast::frame_pacing::State,
+    order: crate::fast::present_order::OrderState,
     /// For headless rendering, tracks whether output should be opaque
     pub(crate) opaque: bool,
     pub(crate) command_queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
-    pub(crate) paths_rasterization_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub(crate) paths_rasterization_pipeline_state:
+        Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     path_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     shadows_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     quads_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     underlines_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
-    pub(crate) polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    pub(crate) polychrome_sprites_pipeline_state:
+        Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub(crate) unit_vertices: Retained<ProtocolObject<dyn MTLBuffer>>,
     pub(crate) instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
@@ -160,6 +165,8 @@ pub struct MetalRenderer {
     #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
     headless_render_target: Option<Retained<ProtocolObject<dyn MTLTexture>>>,
     pub(crate) fast_layers: crate::fast::layers::TileCache,
+    pub(crate) damage: crate::fast::damage::frame::State,
+    pub(crate) damage_pipelines: crate::fast::damage::shaders::Pipelines,
 }
 
 #[repr(C)]
@@ -221,8 +228,11 @@ impl MetalRenderer {
         // Allow texture reading for visual tests and UI automation screenshots
         // (captures without ScreenCaptureKit). Only debug builds pay the
         // presentation cost, even when `test-support` is compiled in.
-        #[cfg(all(feature = "test-support", debug_assertions))]
-        layer.setFramebufferOnly(false);
+        if cfg!(all(feature = "test-support", debug_assertions))
+            || crate::fast::damage::frame::verification_requested()
+        {
+            layer.setFramebufferOnly(false);
+        }
         layer.setAllowsNextDrawableTimeout(false);
         layer.setNeedsDisplayOnBoundsChange(true);
         // UIKit sizes a view's backing layer itself; only AppKit-hosted
@@ -421,11 +431,16 @@ impl MetalRenderer {
         // SAFETY: The successful create call transfers ownership of this non-null cache.
         let core_video_texture_cache = unsafe { CFRetained::from_raw(cache) };
 
+        let damage_pipelines = crate::fast::damage::shaders::Pipelines::new(&device, &library)?;
+
         Ok(Self {
             device,
             layer,
             presents_with_transaction: false,
             display_link_mode: DisplayLinkMode::Detached,
+            immediate: Default::default(),
+            frame_ahead: Default::default(),
+            order: Default::default(),
             is_apple_gpu,
             is_unified_memory,
             opaque,
@@ -448,6 +463,8 @@ impl MetalRenderer {
             #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
             headless_render_target: None,
             fast_layers: crate::fast::layers::TileCache::default(),
+            damage_pipelines,
+            damage: Default::default(),
         })
     }
 
@@ -482,8 +499,15 @@ impl MetalRenderer {
         &mut self,
         drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
     ) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
-        match &mut self.display_link_mode {
-            DisplayLinkMode::Attached { drawable: current } => mem::replace(current, drawable),
+        let replaced = match &mut self.display_link_mode {
+            DisplayLinkMode::Attached { drawable: current } => {
+                if let Some(old) = current.as_ref() {
+                    self.order.unused(old);
+                }
+                let drawable = drawable.filter(|d| self.order.track(d, 1));
+                self.immediate.replacing(current, &drawable);
+                mem::replace(current, drawable)
+            }
             DisplayLinkMode::Detached => {
                 // Only a live link hands out drawables, and a link is detached
                 // only after it has been invalidated.
@@ -493,12 +517,65 @@ impl MetalRenderer {
                 );
                 None
             }
-        }
+        };
+        replaced
+    }
+
+    pub fn order_source_drained(&self, window: gpui::WindowId) -> bool {
+        self.order.drained(window)
+    }
+    pub fn begin_surface_frame(&self) {
+        self.immediate.reset_submitted();
+    }
+    pub fn drawable_waker(&self) -> Box<dyn Fn() + Send + Sync> {
+        self.immediate.wake_callback()
+    }
+    pub fn order_source_ready(&self, window: gpui::WindowId, source: u8) -> bool {
+        self.order.ready(window, source)
+    }
+    pub fn frame_callback_ready(&self) -> bool {
+        !gpui::fast_immediate_enabled() || self.presents_with_transaction || self.immediate_ready()
+    }
+    pub fn frame_handoff_ready(&self) -> bool {
+        !gpui::fast_frame_ahead_enabled()
+            || self.presents_with_transaction
+            || self.frame_ahead.ready()
+    }
+    pub fn frame_ahead_ready(&self) -> bool {
+        !gpui::fast_immediate_enabled()
+            || self.presents_with_transaction
+            || (self.frame_ahead.ready() && self.immediate_ready())
+    }
+    pub fn immediate_in_flight(&self) -> usize {
+        self.immediate.count()
+    }
+    pub fn immediate_allowed(&self) -> bool {
+        !self.presents_with_transaction && self.layer.is_some()
+    }
+    pub fn immediate_ready(&self) -> bool {
+        !self.presents_with_transaction
+            && self.frame_ahead.ready()
+            && self.layer.as_ref().is_some_and(|l| self.immediate.ready(l))
+    }
+    pub fn immediate_build_ready(&self, window: gpui::WindowId) -> bool {
+        self.presents_with_transaction
+            || gpui::fast_surface_build_admit(window, self.order.surface())
+    }
+    pub fn immediate_submitted(&self) -> bool {
+        self.immediate.submitted()
+    }
+    pub fn on_drawable_available(&self, wake: Box<dyn Fn() + Send + Sync>) {
+        self.immediate.set_waker(wake);
+        self.order.set_waker(self.immediate.wake_callback());
     }
 
     /// Record whether a `CAMetalDisplayLink` drives the layer. While one
     /// does, frames are drawn only into the drawables it hands out.
     pub fn set_display_link_attached(&mut self, attached: bool) {
+        if let DisplayLinkMode::Attached { drawable: Some(d) } = &self.display_link_mode {
+            self.order.unused(d);
+            self.immediate.unused(d);
+        }
         self.display_link_mode = if attached {
             DisplayLinkMode::Attached { drawable: None }
         } else {
@@ -506,7 +583,21 @@ impl MetalRenderer {
         };
     }
 
+    /// Select display sync for a window while preserving synchronous presents.
+    pub fn set_experimental_display_sync(&self, sync: bool) {
+        let sync =
+            sync || self.presents_with_transaction || crate::fast::immediate_present::transaction();
+        if let Some(layer) = &self.layer
+            && layer.displaySyncEnabled() != sync
+        {
+            layer.setDisplaySyncEnabled(sync);
+        }
+    }
+
     pub fn set_presents_with_transaction(&mut self, presents_with_transaction: bool) {
+        if presents_with_transaction {
+            self.damage.invalidate();
+        }
         self.presents_with_transaction = presents_with_transaction;
         if let Some(layer) = &self.layer {
             layer.setPresentsWithTransaction(presents_with_transaction);
@@ -514,6 +605,7 @@ impl MetalRenderer {
     }
 
     pub fn update_drawable_size(&mut self, size: Size<DevicePixels>) {
+        self.damage.resized(size);
         if let Some(layer) = &self.layer {
             layer.setDrawableSize(CGSize::new(size.width.0 as f64, size.height.0 as f64));
         }
@@ -523,7 +615,10 @@ impl MetalRenderer {
         crate::fast::layers::TileCache::clear(&mut self.fast_layers);
     }
 
-    pub(crate) fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) -> Result<()> {
+    pub(crate) fn update_path_intermediate_textures(
+        &mut self,
+        size: Size<DevicePixels>,
+    ) -> Result<()> {
         // We are uncertain when this happens, but sometimes size can be 0 here. Most likely before
         // the layout pass on window creation. Zero-sized texture creation causes SIGABRT.
         // https://github.com/zed-industries/zed/issues/36229
@@ -590,6 +685,9 @@ impl MetalRenderer {
     }
 
     pub fn update_transparency(&mut self, transparent: bool) {
+        if self.opaque == transparent {
+            self.damage.invalidate();
+        }
         self.opaque = !transparent;
         if let Some(layer) = &self.layer {
             layer.setOpaque(!transparent);
@@ -610,25 +708,96 @@ impl MetalRenderer {
                 return;
             }
         };
-        let drawable = match &mut self.display_link_mode {
-            DisplayLinkMode::Attached { drawable } => {
-                let Some(drawable) = drawable.take() else {
-                    log::error!("skipped a frame drawn outside its display link's update");
-                    return;
-                };
-                drawable
+        match if self.presents_with_transaction {
+            0
+        } else {
+            gpui::fast_surface_admit(self.order.surface())
+        } {
+            1 => return,
+            2 => {
+                gpui::fast_order_defer();
+                return;
             }
-            DisplayLinkMode::Detached => {
-                let Some(drawable) = layer.nextDrawable() else {
-                    log::error!(
-                        "failed to retrieve next drawable, drawable size: {:?}",
-                        layer.drawableSize()
-                    );
+            _ => {}
+        }
+        let prepared = crate::fast::damage::frame::choose(self, scene);
+        if prepared.mode == crate::fast::damage::frame::Mode::Same {
+            crate::fast::damage::encode::skipped(scene);
+            crate::fast::damage::frame::skip(self, prepared);
+            return;
+        }
+        let source = if !gpui::fast_immediate_active()
+            && matches!(&self.display_link_mode, DisplayLinkMode::Attached { .. })
+        {
+            1
+        } else {
+            0
+        };
+        if !self.order.current_ready(source) {
+            gpui::fast_order_defer();
+            return;
+        }
+        let encoding = crate::fast::damage::encode::Scope::new(scene);
+        let staged = if prepared.mode == crate::fast::damage::frame::Mode::Direct
+            && source == 0
+            && !self.presents_with_transaction
+            && self.path_intermediate_texture.is_some()
+            && self.immediate.count() < layer.maximumDrawableCount()
+            && crate::fast::late_drawable::enabled()
+        {
+            let instances = self.prepare_frame_instances(scene);
+            match instances {
+                Ok(frame) => Some(frame),
+                Err(error) => {
+                    log::error!("failed to prepare render instances: {error:#}");
                     return;
-                };
-                drawable
+                }
+            }
+        } else {
+            None
+        };
+        let drawable = if gpui::fast_immediate_active() {
+            let Some(drawable) = crate::fast::immediate_present::next_drawable(
+                &layer,
+                &self.immediate,
+                matches!(&self.display_link_mode, DisplayLinkMode::Attached { .. }),
+            ) else {
+                gpui::fast_order_defer();
+                return;
+            };
+            drawable
+        } else {
+            match &mut self.display_link_mode {
+                DisplayLinkMode::Attached { drawable } => {
+                    let Some(drawable) = drawable.take() else {
+                        gpui::fast_order_defer();
+                        log::error!("skipped a frame drawn outside its display link's update");
+                        return;
+                    };
+                    drawable
+                }
+                DisplayLinkMode::Detached => {
+                    let Some(drawable) = crate::fast::immediate_present::next_drawable(
+                        &layer,
+                        &self.immediate,
+                        matches!(&self.display_link_mode, DisplayLinkMode::Attached { .. }),
+                    ) else {
+                        gpui::fast_order_defer();
+                        log::error!(
+                            "failed to retrieve next drawable, drawable size: {:?}",
+                            layer.drawableSize()
+                        );
+                        return;
+                    };
+                    drawable
+                }
             }
         };
+        let Some(mut order_hold) = self.order.hold(&drawable, source) else {
+            gpui::fast_order_defer();
+            return;
+        };
+        let mut immediate_hold = self.immediate.hold(&drawable);
         // A display link's drawable was sized when the link handed it out,
         // which can be before a resize the layer has since taken.
         let texture = drawable.texture();
@@ -637,7 +806,20 @@ impl MetalRenderer {
             (texture.height() as i32).into(),
         );
 
-        let command_buffer = match self.render_frame(scene, &drawable.texture(), viewport_size) {
+        let transaction_override = crate::fast::immediate_present::transaction();
+        if transaction_override {
+            layer.setPresentsWithTransaction(true);
+        }
+        let rendered = crate::fast::damage::frame::render_with_instances(
+            self,
+            scene,
+            &texture,
+            viewport_size,
+            prepared,
+            staged,
+            encoding,
+        );
+        let command_buffer = match rendered {
             Ok(command_buffer) => command_buffer,
             Err(error) => {
                 log::error!("failed to render: {error:#}");
@@ -645,7 +827,20 @@ impl MetalRenderer {
             }
         };
 
-        if self.presents_with_transaction {
+        if !order_hold.submit() {
+            // The prepared retained contents were never submitted to Metal.
+            self.damage.invalidate();
+            gpui::fast_order_defer();
+            return;
+        }
+        gpui::fast_surface_submitted(self.order.surface());
+
+        if gpui::fast_frame_ahead_enabled() && !self.presents_with_transaction {
+            self.frame_ahead
+                .observe(&command_buffer, self.immediate.wake_callback());
+        }
+        crate::fast::immediate_present::begin(transaction_override);
+        if self.presents_with_transaction || transaction_override {
             command_buffer.commit();
             command_buffer.waitUntilScheduled();
             drawable.present();
@@ -653,6 +848,15 @@ impl MetalRenderer {
             command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
             command_buffer.commit();
         }
+        if let Some(reference) = self.damage.take_verification() {
+            // Queue after the admitted primary so the oracle never blocks
+            // this queue on a drawable rejected by the order guard.
+            reference.commit();
+        }
+        order_hold.submitted();
+        self.immediate.did_submit();
+        immediate_hold.submitted();
+        crate::fast::immediate_present::end(transaction_override);
     }
 
     pub(crate) fn render_frame(
@@ -664,6 +868,14 @@ impl MetalRenderer {
         if self.path_intermediate_texture.is_none() {
             self.update_path_intermediate_textures(viewport_size)?;
         }
+        let (writer, bindings) = self.prepare_frame_instances(scene)?;
+        self.encode_frame(scene, texture, viewport_size, writer, bindings)
+    }
+
+    pub(crate) fn prepare_frame_instances(
+        &mut self,
+        scene: &Scene,
+    ) -> Result<(InstanceBufferWriter, InstanceBindings)> {
         crate::fast::layers::raster::rasterize_tiles(self, scene);
         let mut writer = InstanceBufferWriter::new(
             &self.device,
@@ -682,6 +894,17 @@ impl MetalRenderer {
                 scene.surfaces.len(),
             )
         })?;
+        Ok((writer, instance_bindings))
+    }
+
+    pub(crate) fn encode_frame(
+        &mut self,
+        scene: &Scene,
+        texture: &ProtocolObject<dyn MTLTexture>,
+        viewport_size: Size<DevicePixels>,
+        mut writer: InstanceBufferWriter,
+        instance_bindings: InstanceBindings,
+    ) -> Result<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
         let mut surface_textures = Vec::new();
         let command_buffer = self.draw_primitives_to_texture(
             scene,
@@ -872,8 +1095,8 @@ impl MetalRenderer {
             return Ok(command_buffer);
         }
         let command_queue = self.command_queue.clone();
-        let command_buffer = command_queue
-            .commandBuffer()
+        let command_buffer = crate::fast::damage::shift::command_for(texture)
+            .or_else(|| command_queue.commandBuffer())
             .context("creating command buffer")?;
         crate::fast::dynamic_textures::encode_uploads(&command_buffer);
         let alpha = if self.opaque { 1. } else { 0. };
@@ -1201,6 +1424,7 @@ impl MetalRenderer {
             sprites = vec![PathSprite { bounds }];
         }
 
+        crate::fast::damage::encode::uploaded(sprites.len());
         let sprite_instance_bindings = writer.write(&sprites)?;
         // SAFETY: The draw uses six unit vertices and exactly the sprites written at this aligned binding.
         // Metal retains the buffer, and writer.finish publishes CPU writes before submission.
@@ -1524,6 +1748,16 @@ pub(crate) fn new_command_encoder_for_texture(
     viewport_size: Size<DevicePixels>,
     clear_color: Option<MTLClearColor>,
 ) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
+    command_encoder_for_damage_probe(command_buffer, texture, viewport_size, clear_color, false)
+}
+pub(crate) fn command_encoder_for_damage_probe(
+    command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+    texture: &ProtocolObject<dyn MTLTexture>,
+    viewport_size: Size<DevicePixels>,
+    clear_color: Option<MTLClearColor>,
+    probe_copy: bool,
+) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
+    let clear_color = crate::fast::damage::frame::pass_clear(texture, clear_color);
     let render_pass_descriptor = MTLRenderPassDescriptor::new();
     // SAFETY: Index zero is within the render pass's color attachment array.
     let color_attachment = unsafe {
@@ -1552,6 +1786,7 @@ pub(crate) fn new_command_encoder_for_texture(
         zfar: 1.0,
     });
     crate::fast::rounded_clip::default_mask(&command_encoder);
+    crate::fast::damage::frame::pass_scissor(texture, &command_encoder);
     Ok(command_encoder)
 }
 
@@ -1712,7 +1947,11 @@ pub(crate) struct InstanceBindings {
     pub(crate) surfaces: InstanceBinding,
 }
 
-pub(crate) fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<InstanceBindings> {
+pub(crate) fn write_instances(
+    scene: &Scene,
+    writer: &mut InstanceBufferWriter,
+) -> Result<InstanceBindings> {
+    crate::fast::damage::encode::uploaded_regular(scene);
     Ok(InstanceBindings {
         quads: writer.write(&scene.quads)?,
         shadows: writer.write(&scene.shadows)?,
@@ -1943,6 +2182,10 @@ impl gpui::PlatformHeadlessRenderer for MetalHeadlessRenderer {
         scene: &Scene,
         size: Size<DevicePixels>,
     ) -> anyhow::Result<image::RgbaImage> {
+        #[cfg(feature = "test-support")]
+        if std::env::var_os("RUSTUI_G_R2_EDITOR_ORACLE").as_deref() == Some("1".as_ref()) {
+            return crate::fast::damage::frame::editor_image(&mut self.renderer, scene, size);
+        }
         self.renderer.render_scene_to_image(scene, size)
     }
 
@@ -2032,6 +2275,7 @@ mod tests {
 
     #[test]
     fn display_link_mode_consumes_and_clears_drawables() -> Result<()> {
+        crate::fast::damage::frame::test_skip_leaves_drawable_unused()?;
         let mut renderer = MetalRenderer::new(Default::default(), false, false)?;
         renderer.update_drawable_size(size(DevicePixels(64), DevicePixels(64)));
         let drawable = renderer

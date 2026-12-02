@@ -1,0 +1,71 @@
+{
+  "name": "gpui-fast-prebuild-visible-colours-v1-fast",
+  "patch": "gpui-fast-prebuild-visible-colours-v1-fast.patch",
+  "patch_sha256": "6ce70cdbf8d068a98795fa5118674a750f614899fd26b2dc3c89bd17647ef5bb",
+  "files": {
+    "crates/rustui-gpui-base/.cargo-checksum.json": {
+      "pre_sha256": "0aac50d88f7b7e3d22718884661e47d141f10b9e618e0d25d348eda3cc0ff572",
+      "post_sha256": "8f7fcb8fb7f9c3a94111eb074ec249efaf17531274790e49de37ff7d44b7b817"
+    },
+    "crates/rustui-gpui-base/src/input/base/state.rs": {
+      "pre_sha256": "c30fd10da2f620132f98c0c0cf4f5350b261d405760f52270c55d2746179aa4d",
+      "post_sha256": "cdb213d694dbfb811124383c5cd117be0c51948541cf58830ffd4d7a29faf8bd"
+    },
+    "crates/rustui-gpui-component/.cargo-checksum.json": {
+      "pre_sha256": "d29826a7a7d75426172bad1c5b253c809984093c4b8247fd654e0f0427ff49f4",
+      "post_sha256": "e23cada6b532b601b027f3115ce724c9684375a6d8deee53028001517579a205"
+    },
+    "crates/rustui-gpui-component/src/highlighter/draw_first_background.rs": {
+      "pre_sha256": "9482e38fe7a21005bf9ee2429a540c7abf1226f3e0cb57e6d4bca042016b0a38",
+      "post_sha256": "6ca71c6ddcd697862605c611e240389179a3f205ffb6cd383ad299cb8bf58f27"
+    },
+    "crates/rustui-gpui-component/src/highlighter/draw_first_cache.rs": {
+      "pre_sha256": "e7a60b9a458f8b074d3c9519ce5faf6d0c4b85f15baf7b3735d236a96b298b92",
+      "post_sha256": "42e83e08de27660b88d4a98bb1d4a7b7402b1a81212471bd2f8cdfa923de7c9c"
+    },
+    "crates/rustui-gpui-component/src/highlighter/highlighter.rs": {
+      "pre_sha256": "1a7572eaf9e4207fc79e503c738aad40a5813cad7a9b8a2a0062f31ab5149964",
+      "post_sha256": "49ae55056f1722d92812c7a5495a173225d3ae8b0d51261c10cc16f8acad7faf"
+    },
+    "crates/rustui-gpui-component/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "521ab2e52db95435901c0c547606bbc9bbaf8b89589ecd9164cb542e64330836",
+      "post_sha256": "7075f535627ac980cd7ff0ad13feaab3c27b4ad6ef42c2a50117d12d430f793e"
+    },
+    "crates/rustui-gpui-component/src/highlighter/rust_empty.rs": {
+      "pre_sha256": "4955a3ba8e551d2381957659e07e04fa9f48a88b1140df9f2622005096f8a397",
+      "post_sha256": "bbe5da1578626b52e2d4a4c2cef971811f9f07e6f510a7f0953c2ceef6a55433"
+    },
+    "vendor/gpui-base-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "0aac50d88f7b7e3d22718884661e47d141f10b9e618e0d25d348eda3cc0ff572",
+      "post_sha256": "8f7fcb8fb7f9c3a94111eb074ec249efaf17531274790e49de37ff7d44b7b817"
+    },
+    "vendor/gpui-base-0.9.1/src/input/base/state.rs": {
+      "pre_sha256": "c30fd10da2f620132f98c0c0cf4f5350b261d405760f52270c55d2746179aa4d",
+      "post_sha256": "cdb213d694dbfb811124383c5cd117be0c51948541cf58830ffd4d7a29faf8bd"
+    },
+    "vendor/gpui-component-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "d29826a7a7d75426172bad1c5b253c809984093c4b8247fd654e0f0427ff49f4",
+      "post_sha256": "e23cada6b532b601b027f3115ce724c9684375a6d8deee53028001517579a205"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/draw_first_background.rs": {
+      "pre_sha256": "9482e38fe7a21005bf9ee2429a540c7abf1226f3e0cb57e6d4bca042016b0a38",
+      "post_sha256": "6ca71c6ddcd697862605c611e240389179a3f205ffb6cd383ad299cb8bf58f27"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/draw_first_cache.rs": {
+      "pre_sha256": "e7a60b9a458f8b074d3c9519ce5faf6d0c4b85f15baf7b3735d236a96b298b92",
+      "post_sha256": "42e83e08de27660b88d4a98bb1d4a7b7402b1a81212471bd2f8cdfa923de7c9c"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/highlighter.rs": {
+      "pre_sha256": "1a7572eaf9e4207fc79e503c738aad40a5813cad7a9b8a2a0062f31ab5149964",
+      "post_sha256": "49ae55056f1722d92812c7a5495a173225d3ae8b0d51261c10cc16f8acad7faf"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "521ab2e52db95435901c0c547606bbc9bbaf8b89589ecd9164cb542e64330836",
+      "post_sha256": "7075f535627ac980cd7ff0ad13feaab3c27b4ad6ef42c2a50117d12d430f793e"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/rust_empty.rs": {
+      "pre_sha256": "4955a3ba8e551d2381957659e07e04fa9f48a88b1140df9f2622005096f8a397",
+      "post_sha256": "bbe5da1578626b52e2d4a4c2cef971811f9f07e6f510a7f0953c2ceef6a55433"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "gpui-kit-draw-first-oracles-v1-kit09",
+  "patch": "gpui-kit-draw-first-oracles-v1-kit09.patch",
+  "patch_sha256": "3975c2802fbf17e3a91f102fdd4eaa9667f024b5b1ee24747a976ca0d3d3ec44",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "50e327d94a2bfd7e2c3c961b2bd0d2160408191fa5d2cf0f56ca439c495725b0",
+      "post_sha256": "17820a07980a4233620853d0a9f980f1341ec65b2b1dcced142ac6323893a848"
+    },
+    "vendor/gpui-fast-0.1.14/src/elements/uniform_list.rs": {
+      "pre_sha256": "02b3964d5c17eeadc711901f829ea50ff6f3f0935ee03518f4da49a328a1a67f",
+      "post_sha256": "7d39b154a783e3834fcc03ee579b51de0822622abe98c04797fb40402ade7587"
+    }
+  }
+}

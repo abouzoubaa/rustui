@@ -1,17 +1,23 @@
 # RustUI roadmap after 0.1.0
 
+## Current priority
+
+**Stage P is closed with v0.6.0.** The [release report](RELEASE-0.6.0.md) records the adopted defaults and the checks that remain with the owner.
+
+**Stage R preparation is next.** Build the upstream-to-spec pipeline first. Then proceed in order through R-DOC (the shared document model), R-SYNTAX (revision-aware parsing and highlighting), and R-RENDER (frame buffer reuse). The [Stage R backlog](stage-r/R-BACKLOG.md) gives the scope and acceptance criteria for each ticket.
+
 ## Stages and releases
 
 - A — finish Phase 1 (items 10, 11a stash review, 11b native popups assessment) → 0.2.0
 - A2 — DONE: upgraded to GPUI Kit 0.8.1 / gpui-pre 0.3.10; 1,000-row forced-draw median 8.24 ms vs 8.03 ms before. NP-7's macOS crate test is parked until A3 touches that crate.
 - A3 — DONE: upgraded to GPUI Kit 0.9.1 / gpui-pre 0.3.12. The final 1,000-row forced-draw median is 8.64 ms vs 8.24 ms on A2; update-only is 4.49 ms vs 4.59 ms. Next on this base: native popups and crates.io, then Stage B.
-- F0 — DONE: GPUI Fast 0.1.14 adopted as RustUI’s macOS base in 0.5.0, with owned source mirrors and approved patches. Next: Stage B (theme engine). Owner native/visual review remains pending (scrolling comparison, R-1 grid).
-- B — theme engine rework (professional, robust; owner-provided materials) → 0.3.0
+- F0 — DONE: GPUI Fast 0.1.14 adopted as RustUI’s macOS base in 0.5.0, with owned source mirrors and approved patches. Next: Stage G (damage tracking, macOS), then Stage B (theme engine). Owner native/visual review remains pending (scrolling comparison, R-1 grid).
+- G — GPUI Fast damage tracking on macOS/Metal (Phase 4) stays opt-in on `g5-integration`. See [Stage G — later](#stage-g--later).
+- B — follows Stage G: theme engine rework (professional, robust; owner-provided materials) → 0.3.0
 - C — components: chat bubbles + message list, diff viewer, Markdown/rich text, dock/panel layout, command palette, charts/plots, status bar, time picker, accordion, hover card, kbd, form layout, settings panel, rating, pagination, carousel, attachments, description list, async images + SVG → 0.4.0 Mostly wrap components GPUI Kit already ships (Command, NativeMenu, StatusBar, Message/Bubble/MessageScroller, Diff, Markdown TextView, charts, Dock, TimeField, HoverCard, Rating, Pagination, Carousel).
 - D — macOS desktop app features: native menu bar + keyboard shortcut system, clipboard, open/save dialogs, multi-window + window state restore, custom title bar, undo/redo, settings persistence, system notifications, menu-bar extra, drag out to Finder, trackpad gestures → 0.5.0
 - E — developer experience: Rust hot reload (research spike first: function hot-patching; fallback: fast rebuild + relaunch with restored state), API docs, getting-started guide, examples, project template, test helpers for apps → 0.6.0 Hot reload: integrate cargo-gpui / gpui-hot (built on Subsecond) instead of a from-scratch spike. Test helpers: evaluate gpui_kit::test.
 - F — performance, GPUI Fast track (Phase 3) → 0.7.0 Adopt GPUI Fast (published crate, optional GPUI Kit backend) and measure, instead of re-implementing retained mode and scroll layers. Win back the 1,000-row forced-draw regression in Stage F (GPUI Fast); depends on F0's decision.
-- G — damage tracking, inside RustUI (Phase 4) → 0.8.0
 - After G: start the UI Studio rewrite on RustUI and finish Chorus, in parallel with the stages below.
 - H — localization: French, Arabic, RTL, IME, bidi patches, locale catalog live reload (Phase 2) → 0.9.0
 - I — accessibility settings (increase contrast, reduce transparency, text scaling, owner VoiceOver check) + app shipping (code signing, notarization, DMG, auto-update, crash reporting, logging) → 0.10.0
@@ -56,10 +62,22 @@ Work one item at a time; each item becomes a ticket in docs/TICKETS.md before wo
 
 Reference: [GPUI Fast feature delta](archive/tasks/GPUI_FAST_FEATURE_DELTA.md).
 
-## Phase 4 Damage tracking (separate project)
+## Phase 4 Damage tracking (Stage G)
 
-15. Add per-widget damage tracking, starting with append-only panels.
-16. Add a drag overlay surface via `raw_window_handle` and `wgpu`.
+15. Add GPU damage tracking on GPUI Fast for macOS/Metal, starting with measurement, present hints, and retained damage frames; append-only panels follow with scroll shift. See [the owner’s plan](damage/G_PLAN.md) and [implementation tickets](damage/G_IMPLEMENTATION.md).
+16. Use GPUI Fast’s public composition API for drag and animation layers; the earlier hand-built `wgpu` surface proposal is superseded.
+
+## Stage G — later
+
+1. Tighten editor damage rectangles (S).
+2. Diagnose the fullscreen fallback to Direct during warmup before enabling damage by default or combining it with fullscreen direct-to-display.
+3. Remove the retained B → drawable copy with an IOSurface-backed layer (L). Together, the A → B blit and the final copy consumed 55–63% of shift-frame GPU time in G3b.
+4. Revisit non-planner typing CPU only if the measured increase reappears.
+5. Metal scroll shift is implemented and opt-in. It is not recommended until the B → drawable copy is removed.
+6. Record 60 seconds of real trackpad deltas with the owner present to measure whole-device-pixel motion during gestures and momentum.
+7. Explain the G-R2e damage-off scroll baseline of 1.713 ms/frame. The same-build G3b fullscreen controls did not reproduce it.
+
+See the [Stage G close-out](perf/G-close.md#backlog) and the [G3b scroll measurements](perf/G3b-scroll-planner.md).
 
 ## Phase 5 Chorus integration (ongoing)
 

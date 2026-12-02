@@ -48,6 +48,12 @@ browser accessibility, broader platform acceptance and release gates remain open
 transitive, optional, or public API dependency on Allui. GPUI and GPUI Components
 are the upstream implementation sources.
 
+## Editor performance
+
+In the 10,000-line Rust editor, borrowing the editor text reduced allocation traffic from 3.65 MB to 1.99 MB per realistic key. Live heap after 1,000 keys was 26.13 MB in both runs. [Borrowed-text measurements](docs/perf/P4-3b-experiments.md)
+
+For repeated Enter in the middle of the document, checking indentation and brackets first reduced headless Immediate CPU from 5.68 to 0.22 ms per key. Total CPU, including the syntax work caused by the key, fell from 7.72 to 2.31 ms. The 19-case smart-indentation oracle produced identical text and caret positions. [Enter workload and oracle](docs/perf/P4-4-enter.md)
+
 ## Run
 
 ```sh

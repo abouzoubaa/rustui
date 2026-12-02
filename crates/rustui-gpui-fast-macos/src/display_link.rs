@@ -313,6 +313,11 @@ impl MetalFrames {
         *self.source.borrow_mut() = source;
     }
 
+    pub fn configure_fast(&self, window: gpui::WindowId) {
+        if let Some(source) = self.source.borrow().as_ref() {
+            source.configure_fast(window);
+        }
+    }
     pub fn is_attached(&self) -> bool {
         self.source.borrow().is_some()
     }
@@ -376,8 +381,11 @@ impl WindowFrameSource {
 
     pub fn start(&mut self, display_id: CGDirectDisplayID) -> Result<()> {
         self.stop();
-        let subscriber_id =
-            subscribe(display_id, self.frame_requests.clone(), self.signal.clone())?;
+        let subscriber_id = subscribe(
+            display_id,
+            self.frame_requests.clone(),
+            self.signal.clone(),
+        )?;
         self.registration = Some((display_id, subscriber_id));
         Ok(())
     }

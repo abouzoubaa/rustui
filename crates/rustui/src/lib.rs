@@ -71,6 +71,10 @@ pub mod theme;
 pub mod view;
 
 pub use animation::offset::{SpringOffset, SpringOffsetError};
+#[cfg(feature = "p2-counters")]
+#[doc(hidden)]
+pub mod p2_counters;
+
 pub use gpui;
 pub use gpui::{App, AssetSource, Result as AssetResult, SharedString};
 pub use gpui_component;
@@ -81,6 +85,12 @@ pub use runtime::{RustUI, component_assets, with_embedded_asset};
 pub use rustui_macros::{HStack, VStack, component};
 
 pub use components::data::collection::{Collection, CollectionItem};
+
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn headless_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    gpui_platform::current_platform(true).text_system()
+}
 
 #[cfg(test)]
 #[path = "components/overlay/focus_recovery_tests.rs"]

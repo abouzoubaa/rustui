@@ -467,8 +467,7 @@ impl RenderOnce for ThemedSlider {
             });
 
         if !self.disabled {
-            let slider_state = self.state.clone();
-            let keyboard_state = slider_state.clone();
+            let keyboard_state = self.state.clone();
             slider = slider
                 .focusable()
                 .tab_stop(true)
@@ -517,7 +516,7 @@ impl RenderOnce for ThemedSlider {
                 AccessibleAction::Increment,
                 AccessibleAction::Decrement,
             ] {
-                let state = slider_state.clone();
+                let state = self.state.clone();
                 slider = slider.on_a11y_action(action, move |data, window, cx| {
                     handle_slider_accessibility_action(&state, action, data, window, cx);
                 });
@@ -1207,8 +1206,8 @@ mod tests {
 
     #[test]
     fn slider_accessibility_set_value_matches_pointer_rounding_in_range() {
-        let value = -15_199.308_593_75_f32;
-        let step = 188.811_294_555_664_06_f32;
+        let value = -15_199.309_f32;
+        let step = 188.811_3_f32;
         let pointer_value = (value / step).round() * step;
 
         assert_eq!(

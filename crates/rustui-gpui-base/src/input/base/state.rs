@@ -29,8 +29,8 @@ use super::{
     change::Change,
     cursor::{CursorSelection, Selections},
     element::{
-        EditorScrollbar, EditorScrollbarSnapshot, LongestLineKey, OverviewRulerRows, TextElement,
-        clamp_horizontal_scroll_offset,
+        EditorScrollbar, EditorScrollbarSnapshot, LongestLineMeasurement, OverviewRulerRows,
+        TextElement, clamp_horizontal_scroll_offset,
     },
     kind::InputModeKind,
     mask_pattern::normalize_number_input,
@@ -447,6 +447,10 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) replaying_history: bool,
     pub(super) validated_token_edit: bool,
     pub(super) document_revision: u64,
+    pub(super) last_painted_revision: Cell<Option<u64>>,
+    pub(super) damage_edit_row: Cell<Option<usize>>,
+    pub(super) damage_previous_layout:
+        std::cell::RefCell<Option<(usize, usize, Pixels, super::prepaint_reuse::LayoutRows)>>,
     pub(super) token_presentation: super::InlineTokenPresentation,
     pub(super) token_layout_cache: Option<Box<super::token_presentation::TokenLayoutCache>>,
     /// Real per-frame bounds of the placed token elements, keyed by token
@@ -542,7 +546,7 @@ pub struct InputBaseState<M: InputModeKind> {
     /// Overview ruler marks in display rows, kept between frames.
     pub(super) overview_ruler_rows: std::cell::RefCell<OverviewRulerRows>,
     /// The widest measured unwrapped line width and what it was measured for.
-    pub(super) longest_line_width: Cell<Option<(LongestLineKey, Pixels)>>,
+    pub(super) longest_line_width: Cell<Option<LongestLineMeasurement>>,
     pub(super) editor_paddings: Edges<Pixels>,
     /// The style this state paints with: what was projected onto it, with
     /// every colour left unset resolved from the palette that is current. It
@@ -974,7 +978,10 @@ impl<M: InputModeKind> InputBaseState<M> {
                 }
             }),
             // Observe the blink cursor to repaint the view when it changes.
-            cx.observe(&blink_cursor, |_, _, cx| cx.notify()),
+            cx.observe(&blink_cursor, |_, _, cx| {
+                let _cause = gpui::fast_wake_cause(9);
+                cx.notify();
+            }),
             // Blink the cursor when the window is active, pause when it's not.
             cx.observe_window_activation(window, |input, window, cx| {
                 if window.is_window_active() {
@@ -1013,6 +1020,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             replaying_history: false,
             validated_token_edit: false,
             document_revision: 0,
+            last_painted_revision: Cell::new(None),
+            damage_edit_row: Default::default(),
+            damage_previous_layout: Default::default(),
             token_presentation: Default::default(),
             token_bounds: Default::default(),
             hovered_token: None,
@@ -1229,6 +1239,48 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.scrollbar_renderer = renderer;
     }
 
+    pub fn fast_current_text_was_painted(&self) -> bool {
+        self.last_painted_revision.get() == Some(self.document_revision)
+    }
+    pub fn highlighter_visible_range(&self) -> Option<std::ops::Range<usize>> {
+        self.last_layout
+            .as_ref()
+            .map(|layout| layout.visible_range_offset.clone())
+    }
+    pub fn apply_highlighter_fold_candidates_quiet(
+        &mut self,
+        candidates: Vec<crate::input::FoldRange>,
+        visible_changed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let mut fold_changed = false;
+        if self.mode.is_folding() {
+            let before = self.display_map.folded_ranges().to_vec();
+            let rows = self.display_map.display_row_count();
+            let markers = self
+                .last_layout
+                .as_ref()
+                .map(|layout| {
+                    layout
+                        .visible_buffer_lines
+                        .iter()
+                        .map(|row| (*row, self.display_map.is_fold_candidate(*row)))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            self.display_map.set_fold_candidates(candidates);
+            fold_changed = before != self.display_map.folded_ranges()
+                || rows != self.display_map.display_row_count()
+                || markers
+                    .iter()
+                    .any(|(row, old)| *old != self.display_map.is_fold_candidate(*row));
+        }
+        // Fold projection/gutter changes are visible changes of their own;
+        // unchanged colours must not hide a newly available fold control.
+        if visible_changed || fold_changed {
+            cx.notify();
+        }
+    }
     pub fn apply_highlighter_fold_candidates(
         &mut self,
         candidates: Vec<crate::input::FoldRange>,
@@ -1703,7 +1755,8 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     /// Report the change with its own snapshot before the legacy notification.
-    fn emit_change(&mut self, cx: &mut Context<Self>) {
+    fn emit_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.fast_draw_after_edit(cx);
         if let Some(original) = self.ime_original_text.take() {
             self.last_input_edits = vec![(
                 Self::full_input_edit(&original, &self.text),
@@ -2006,6 +2059,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         logical_end
     }
 
+    fn enter_cheap_first() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var("RUSTUI_P4_ENTER_CHEAP_FIRST").as_deref() != Ok("0"))
+    }
+
     /// Get indent string of next line.
     ///
     /// To get current and next line indent, to return more depth one.
@@ -2015,6 +2073,7 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Get indent string of the next line, relative to the given `offset`.
     pub(super) fn indent_of_next_line_at(&mut self, offset: usize) -> String {
+        let cheap_first = Self::enter_cheap_first();
         if self.is_single_line() {
             return "".into();
         }
@@ -2048,39 +2107,44 @@ impl<M: InputModeKind> InputBaseState<M> {
             return next_indent;
         }
 
-        // Smart indent: one extra level after lines ending with a trigger.
-        // Skipped inside strings and comments: the trigger is literal text.
+        // Check the line before asking for syntax when the opt-in path is enabled.
+        // The syntax provider can synchronously parse the entire document on a miss.
         if let Some(rules) = self.mode.language_config() {
             if self.mode.is_smart_indent()
-                && M::editing_syntax_context(self, offset) == crate::input::SyntaxContext::Code
+                && (cheap_first
+                    || M::editing_syntax_context(self, offset) == crate::input::SyntaxContext::Code)
             {
                 let line_before: String = self
                     .text
                     .slice(current_line_start_pos..offset)
                     .chars()
                     .collect();
-                if rules.opens_indent(line_before.trim_end()) {
+                let opens = rules.opens_indent(line_before.trim_end());
+                let closes = !opens
+                    && (!cheap_first || current_indent.ends_with([' ', '\t']))
+                    && rules.closes_indent(&self.text.slice(offset..next_line_start_pos).to_string());
+                if (opens || closes)
+                    && (!cheap_first
+                        || M::editing_syntax_context(self, offset)
+                            == crate::input::SyntaxContext::Code)
+                {
                     let tab = self.mode.tab_size();
-                    if tab.hard_tabs {
-                        current_indent.push('\t');
-                    } else {
-                        for _ in 0..tab.tab_size {
-                            current_indent.push(' ');
-                        }
-                    }
-                } else {
-                    let line_after = self.text.slice(offset..next_line_start_pos).to_string();
-                    if rules.closes_indent(&line_after) {
-                        let tab = self.mode.tab_size();
-                        if current_indent.ends_with('\t') {
-                            current_indent.pop();
+                    if opens {
+                        if tab.hard_tabs {
+                            current_indent.push('\t');
                         } else {
                             for _ in 0..tab.tab_size {
-                                if !current_indent.ends_with(' ') {
-                                    break;
-                                }
-                                current_indent.pop();
+                                current_indent.push(' ');
                             }
+                        }
+                    } else if current_indent.ends_with('\t') {
+                        current_indent.pop();
+                    } else {
+                        for _ in 0..tab.tab_size {
+                            if !current_indent.ends_with(' ') {
+                                break;
+                            }
+                            current_indent.pop();
                         }
                     }
                 }
@@ -2434,11 +2498,13 @@ impl<M: InputModeKind> InputBaseState<M> {
                 let mut split = false;
                 if self.is_code_editor() && self.active_selection().is_empty() {
                     if let Some(rules) = self.mode.language_config() {
+                        let cheap_first = Self::enter_cheap_first();
+                        let off = self.cursor();
                         if self.mode.is_smart_indent()
-                            && M::editing_syntax_context(self, self.cursor())
-                                == crate::input::SyntaxContext::Code
+                            && (cheap_first
+                                || M::editing_syntax_context(self, off)
+                                    == crate::input::SyntaxContext::Code)
                         {
-                            let off = self.cursor();
                             let is_pair = rules.brackets.iter().any(|p| {
                                 !p.open.is_empty()
                                     && !p.close.is_empty()
@@ -2446,7 +2512,11 @@ impl<M: InputModeKind> InputBaseState<M> {
                                     && self.text_before_matches(off, p.open.as_ref())
                                     && self.text_after_matches(off, p.close.as_ref())
                             });
-                            if is_pair {
+                            if is_pair
+                                && (!cheap_first
+                                    || M::editing_syntax_context(self, off)
+                                        == crate::input::SyntaxContext::Code)
+                            {
                                 // Base indent: leading whitespace only.
                                 let line_end_affinity = self.line_end_affinity_at(off);
                                 let line_start = self.start_of_line_at(off, line_end_affinity);
@@ -3387,6 +3457,12 @@ impl<M: InputModeKind> InputBaseState<M> {
         selection_before: CursorSelection,
         selection_after: Option<CursorSelection>,
     ) -> bool {
+        if gpui::Window::declared_damage_enabled() {
+            let row = text.offset_to_point(range.start.min(text.len())).row;
+            self.damage_edit_row.set(Some(
+                self.damage_edit_row.get().map_or(row, |old| old.min(row)),
+            ));
+        }
         self.document_revision = self.document_revision.wrapping_add(1);
         let token_delta = self.edit_tokens(range, new_text.len());
         if self.undo_manager.is_ignoring() {
@@ -3483,7 +3559,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.emit_events = emit_events;
         if token_aware {
             if emit_events {
-                self.emit_change(cx);
+                self.emit_change(window, cx);
             } else {
                 self.last_input_edits.clear();
             }
@@ -4528,7 +4604,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             self.mode.update_auto_grow(&self.display_map);
         }
         if self.emit_events {
-            self.emit_change(cx);
+            self.emit_change(window, cx);
         }
         cx.notify();
     }
@@ -4905,7 +4981,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             M::on_text_typed(self, &range, &new_text, window, cx);
         }
         if self.emit_events {
-            self.emit_change(cx);
+            self.emit_change(window, cx);
         }
         cx.notify();
     }
@@ -5045,6 +5121,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if new_text.is_empty() {
             self.undo_manager.commit_transaction();
         }
+        window.fast_draw_after_edit(cx);
         cx.notify();
     }
 

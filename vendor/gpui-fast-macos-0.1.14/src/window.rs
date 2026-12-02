@@ -440,6 +440,10 @@ unsafe fn build_window_class(name: &CStr, superclass: &AnyClass) -> *const AnyCl
             window_will_enter_fullscreen as extern "C" fn(_, Sel, *mut AnyObject),
         );
         decl.add_method(
+            sel!(windowDidFailToEnterFullScreen:),
+            window_did_fail_to_enter_fullscreen as extern "C" fn(_, Sel, *mut AnyObject),
+        );
+        decl.add_method(
             sel!(windowWillExitFullScreen:),
             window_will_exit_fullscreen as extern "C" fn(_, Sel, *mut AnyObject),
         );
@@ -646,6 +650,8 @@ unsafe fn apply_simple_fullscreen_plan(
 /// What paces a window's frames. The choice depends only on the OS version,
 /// so it is made once per window.
 enum FrameSource {
+    View(Rc<crate::fast::frame_pacing::ViewFrames>),
+    Legacy(Rc<crate::fast::frame_pacing::LegacyFrames>),
     /// macOS 14+: a `CAMetalDisplayLink` that hands out each frame's drawable.
     Metal(Rc<MetalFrames>),
     /// Earlier systems: the shared `CVDisplayLink` registry, joined on first start.
@@ -700,6 +706,7 @@ pub(crate) struct MacWindowState {
     app_owns_titlebar_drag: bool,
     fullscreen_restore_bounds: Bounds<Pixels>,
     is_exiting_fullscreen: bool,
+    experimental_fullscreen_entered: bool,
     simple_fullscreen_state: Option<SimpleFullscreenState>,
     move_tab_to_new_window_callback: Option<Box<dyn FnMut()>>,
     merge_all_windows_callback: Option<Box<dyn FnMut()>>,
@@ -837,6 +844,11 @@ impl MacWindowState {
     /// `window_state` is the handle this state lives in; a Metal link holds it
     /// weakly to deliver frames.
     fn start_display_link(&mut self, window_state: &Rc<Mutex<MacWindowState>>) {
+        if self.renderer.immediate_allowed() && gpui::fast_immediate_demand(self.handle.window_id())
+        {
+            self.stop_display_link();
+            return;
+        }
         self.stop_display_link();
         if !self
             .native_window()
@@ -845,7 +857,20 @@ impl MacWindowState {
         {
             return;
         }
+        if matches!(&self.frame_source, FrameSource::Metal(_))
+            && !self.renderer.order_source_drained(self.handle.window_id())
+        {
+            crate::fast::present_order::defer_source(self.handle.window_id());
+            return;
+        }
         match &mut self.frame_source {
+            FrameSource::View(source) => source.wake(),
+            FrameSource::Legacy(source) => {
+                let screen: *mut AnyObject = unsafe { msg_send![self.native_window, screen] };
+                if let Some(id) = display_id_for_screen(screen) {
+                    source.start(id);
+                }
+            }
             FrameSource::Metal(metal_frames) => {
                 let Some(layer) = self.renderer.layer() else {
                     return;
@@ -859,6 +884,7 @@ impl MacWindowState {
                     }
                 });
                 if let Some(source) = source {
+                    source.configure_fast(self.handle.window_id());
                     metal_frames.replace(Some(source));
                     self.renderer.set_display_link_attached(true);
                 }
@@ -880,6 +906,8 @@ impl MacWindowState {
 
     fn stop_display_link(&mut self) {
         match &mut self.frame_source {
+            FrameSource::View(source) => source.pause(),
+            FrameSource::Legacy(source) => source.stop(),
             FrameSource::Metal(metal_frames) => {
                 if metal_frames.is_attached() {
                     // Detach the link rather than pause it, so that a synchronous
@@ -911,6 +939,20 @@ impl MacWindowState {
         self.native_window()
             .styleMask()
             .contains(NSWindowStyleMask::FullScreen)
+    }
+
+    pub(crate) fn refresh_experimental_display_sync(&mut self) {
+        if !crate::fast::display_sync::enabled()
+            || !gpui::fast_immediate_enabled()
+            || !gpui::fast_coalesce_enabled()
+        {
+            return;
+        }
+        let sync = crate::fast::display_sync::keep_sync(
+            self.is_fullscreen() || self.simple_fullscreen_state.is_some(),
+            self.experimental_fullscreen_entered || self.is_exiting_fullscreen,
+        );
+        crate::fast::composition::set_experimental_display_sync(self, sync);
     }
 
     fn toggle_simple_fullscreen(&mut self) -> Option<SimpleFullscreenPlan> {
@@ -1044,10 +1086,7 @@ fn anchored_popup_frame(
             .position(|screen| Retained::as_ptr(&screen) == Retained::as_ptr(&main_screen))
             .unwrap_or(0);
         let screen_index = popup_screen_index(anchor_center, &visible_frames, main_screen_index);
-        let selected_screen = screens
-            .iter()
-            .nth(screen_index)
-            .unwrap_or(main_screen);
+        let selected_screen = screens.iter().nth(screen_index).unwrap_or(main_screen);
         let visible = selected_screen.visibleFrame();
         let (frame, popup_size) =
             popup_frame_for_visible_screen(anchor, visible, popup_size, options);
@@ -1251,7 +1290,10 @@ mod anchored_popup_placement_tests {
     #[test]
     fn anchor_and_gravity_flip_together_at_screen_edges() {
         let right = popup_anchor_x(PopupAnchor::BottomRight, 10.0, 20.0);
-        assert_eq!(flip_popup_anchor_x(PopupAnchor::BottomLeft), PopupAnchor::BottomRight);
+        assert_eq!(
+            flip_popup_anchor_x(PopupAnchor::BottomLeft),
+            PopupAnchor::BottomRight
+        );
         assert_eq!(
             popup_origin(
                 flip_popup_gravity_x(PopupGravity::BottomRight),
@@ -1266,7 +1308,10 @@ mod anchored_popup_placement_tests {
 
         let top = popup_anchor_y(PopupAnchor::TopLeft, 5.0, 8.0);
         let bottom = popup_anchor_y(PopupAnchor::BottomLeft, 5.0, 8.0);
-        assert_eq!(flip_popup_anchor_y(PopupAnchor::BottomLeft), PopupAnchor::TopLeft);
+        assert_eq!(
+            flip_popup_anchor_y(PopupAnchor::BottomLeft),
+            PopupAnchor::TopLeft
+        );
         assert_eq!(
             popup_origin(
                 flip_popup_gravity_y(PopupGravity::BottomRight),
@@ -1402,7 +1447,6 @@ pub(crate) struct MacWindow(
     /// waits on it. `None` when a `CVDisplayLink` paces frames.
     Option<Rc<MetalFrames>>,
 );
-
 
 impl MacWindow {
     pub fn open(
@@ -1552,7 +1596,13 @@ impl MacWindow {
             let native_view: *mut AnyObject = msg_send![native_view, initWithFrame: content_bounds];
             assert!(!native_view.is_null());
 
-            let metal_frames = MetalFrameSource::is_available().then(Rc::<MetalFrames>::default);
+            let choice = crate::fast::frame_pacing::choose(
+                &*(native_view as *mut NSView),
+                MetalFrameSource::is_available(),
+                handle.window_id(),
+            );
+            let metal_frames = (choice == crate::fast::frame_pacing::Choice::Metal)
+                .then(Rc::<MetalFrames>::default);
             let state = Rc::new(Mutex::new(MacWindowState {
                 handle,
                 foreground_executor,
@@ -1566,9 +1616,26 @@ impl MacWindow {
                 background_appearance: WindowBackgroundAppearance::Opaque,
                 cursor_style: CursorStyle::Arrow,
                 cursor_visible,
-                frame_source: match &metal_frames {
-                    Some(metal_frames) => FrameSource::Metal(metal_frames.clone()),
-                    None => FrameSource::DisplayLink(None),
+                frame_source: if choice == crate::fast::frame_pacing::Choice::View {
+                    FrameSource::View(Rc::new(crate::fast::frame_pacing::ViewFrames::new(
+                        &*(native_view as *mut NSView),
+                        handle.window_id(),
+                        native_view.cast(),
+                        step,
+                        marker,
+                    )))
+                } else if choice == crate::fast::frame_pacing::Choice::Legacy
+                    && (gpui::fast_force_legacy_link() || gpui::fast_immediate_enabled())
+                {
+                    FrameSource::Legacy(Rc::new(crate::fast::frame_pacing::LegacyFrames::new(
+                        native_view.cast(),
+                        step,
+                    )))
+                } else {
+                    match &metal_frames {
+                        Some(metal_frames) => FrameSource::Metal(metal_frames.clone()),
+                        None => FrameSource::DisplayLink(None),
+                    }
                 },
                 renderer,
                 request_frame_callback: None,
@@ -1603,6 +1670,7 @@ impl MacWindow {
                 app_owns_titlebar_drag,
                 fullscreen_restore_bounds: Bounds::default(),
                 is_exiting_fullscreen: false,
+                experimental_fullscreen_entered: false,
                 simple_fullscreen_state: None,
                 move_tab_to_new_window_callback: None,
                 merge_all_windows_callback: None,
@@ -1882,7 +1950,10 @@ impl Drop for MacWindow {
         this.renderer.destroy();
         let window = this.native_window;
         let sheet_parent = this.sheet_parent.take();
+        crate::fast::present_order::forget_source(this.handle.window_id());
         match &mut this.frame_source {
+            FrameSource::View(source) => source.close(),
+            FrameSource::Legacy(source) => source.stop(),
             FrameSource::Metal(metal_frames) => metal_frames.replace(None),
             FrameSource::DisplayLink(frame_source) => drop(frame_source.take()),
         }
@@ -2649,12 +2720,72 @@ impl PlatformWindow for MacWindow {
         self.0.as_ref().lock().toggle_tab_bar_callback = Some(callback);
     }
 
+    fn resume_frame_source_after_drain(&self) {
+        let mut state = self.0.lock();
+        if crate::fast::present_order::resume_source(
+            state.handle.window_id(),
+            state
+                .renderer
+                .order_source_drained(state.handle.window_id()),
+        ) {
+            state.start_display_link(&self.0);
+        }
+    }
+    fn immediate_uses_view_link(&self) -> bool {
+        matches!(&self.0.lock().frame_source, FrameSource::View(_))
+    }
+    fn immediate_supported(&self) -> bool {
+        self.0.lock().renderer.immediate_allowed()
+    }
+    fn immediate_input_state(&self) -> [f64; 4] {
+        let state = self.0.lock();
+        [
+            matches!(&state.frame_source,FrameSource::Metal(f) if f.is_attached()) as u8 as f64,
+            state.renderer.immediate_in_flight() as f64,
+            state
+                .renderer
+                .layer()
+                .map_or(0., |l| l.maximumDrawableCount() as f64),
+            gpui::fast_immediate_hold_active(state.handle.window_id()) as u8 as f64,
+        ]
+    }
+    fn immediate_build_ready(&self) -> bool {
+        let state = self.0.lock();
+        crate::fast::composition::any_build_ready(&state, state.handle.window_id())
+    }
+    fn can_present_immediately(&self) -> bool {
+        let mut state = self.0.lock();
+        if !state.renderer.immediate_allowed() {
+            return false;
+        }
+        if !matches!(&state.frame_source, FrameSource::View(_)) {
+            state.stop_display_link();
+        }
+        crate::fast::composition::any_immediate_ready(&state, state.handle.window_id())
+    }
+    fn immediate_submitted(&self) -> bool {
+        crate::fast::composition::any_submitted(&self.0.lock())
+    }
+    fn on_drawable_available(&self, wake: Box<dyn Fn() + Send + Sync>) {
+        self.0.lock().renderer.on_drawable_available(wake);
+    }
     fn draw(&self, scene: &gpui::Scene) {
         let mut this = self.0.lock();
+        if let FrameSource::View(source) = &this.frame_source {
+            source.used();
+        }
+        this.refresh_experimental_display_sync();
+        crate::fast::composition::begin_surface_frame(&this);
         this.renderer.draw(scene);
     }
 
     fn draw_composed(&self, scene: gpui::ComposedScene<'_>) {
+        {
+            let state = self.0.lock();
+            if let FrameSource::View(source) = &state.frame_source {
+                source.used();
+            }
+        }
         crate::fast::composition::draw_composed(&self.0, scene)
     }
 
@@ -2676,18 +2807,81 @@ impl PlatformWindow for MacWindow {
     // GPUI calls this without waking the frame waker when a window only needs
     // a present, so a paused Metal link must resume here too.
     fn schedule_frame(&self) {
+        if gpui::fast_immediate_demand(self.0.lock().handle.window_id()) {
+            return;
+        }
+        {
+            let state = self.0.lock();
+            match &state.frame_source {
+                FrameSource::View(source) => {
+                    source.wake();
+                    return;
+                }
+                FrameSource::Legacy(source) => {
+                    if !source.running() {
+                        drop(state);
+                        self.0.lock().start_display_link(&self.0);
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if gpui::fast_immediate_demand(self.0.lock().handle.window_id()) {
+            return;
+        }
         if let Some(metal_frames) = &self.2 {
+            if gpui::fast_immediate_enabled() && !metal_frames.is_attached() {
+                self.0.lock().start_display_link(&self.0);
+            }
             metal_frames.wake();
         }
     }
 
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
-        let metal_frames = Rc::downgrade(self.2.as_ref()?);
-        Some(Rc::new(move || {
-            if let Some(metal_frames) = metal_frames.upgrade() {
-                metal_frames.wake();
+        {
+            let state = self.0.lock();
+            match &state.frame_source {
+                FrameSource::View(source) => {
+                    let source = Rc::downgrade(source);
+                    return Some(Rc::new(move || {
+                        if let Some(source) = source.upgrade() {
+                            source.wake();
+                        }
+                    }));
+                }
+                FrameSource::Legacy(source) => {
+                    let weak = Rc::downgrade(&self.0);
+                    return Some(crate::fast::frame_pacing::LegacyFrames::waker(
+                        source,
+                        state.handle.window_id(),
+                        state.foreground_executor.clone(),
+                        move || {
+                            if let Some(state) = weak.upgrade() {
+                                state.lock().start_display_link(&state);
+                            }
+                        },
+                    ));
+                }
+                _ => {}
             }
-        }))
+        }
+        let frames = Rc::downgrade(self.2.as_ref()?);
+        let state = Rc::downgrade(&self.0);
+        let (window, executor) = {
+            let state = self.0.lock();
+            (state.handle.window_id(), state.foreground_executor.clone())
+        };
+        Some(crate::fast::immediate_present::frame_waker(
+            window,
+            frames,
+            executor,
+            move || {
+                if let Some(state) = state.upgrade() {
+                    state.lock().start_display_link(&state);
+                }
+            },
+        ))
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
@@ -3226,6 +3420,7 @@ extern "C" fn handle_key_event(
     native_event: *mut AnyObject,
     key_equivalent: bool,
 ) -> Bool {
+    let _callback = gpui::fast_native_callback(2);
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
 
@@ -3311,6 +3506,7 @@ extern "C" fn handle_key_event(
                 }
 
                 let handled: Bool = unsafe {
+                    let _interpret = gpui::fast_native_callback(16);
                     let input_context: *mut AnyObject = msg_send![this, inputContext];
                     if input_context.is_null() {
                         Bool::NO
@@ -3356,6 +3552,7 @@ extern "C" fn handle_key_event(
             }
 
             unsafe {
+                let _interpret = gpui::fast_native_callback(16);
                 let input_context: *mut AnyObject = msg_send![this, inputContext];
                 if input_context.is_null() {
                     Bool::NO
@@ -3609,6 +3806,8 @@ extern "C" fn window_will_enter_fullscreen(this: &AnyObject, _: Sel, _: *mut Any
     let mut lock = window_state.as_ref().lock();
     lock.fullscreen_restore_bounds = lock.bounds();
     lock.is_exiting_fullscreen = false;
+    lock.experimental_fullscreen_entered = true;
+    lock.refresh_experimental_display_sync();
     lock.pre_fullscreen_traffic_light_frames = lock.traffic_light_frames;
     lock.restore_traffic_light();
 
@@ -3625,10 +3824,19 @@ extern "C" fn window_will_enter_fullscreen(this: &AnyObject, _: Sel, _: *mut Any
     }
 }
 
+extern "C" fn window_did_fail_to_enter_fullscreen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+    // SAFETY: Registered only on GPUI window classes holding MacWindowState.
+    let window_state = unsafe { get_window_state(this) };
+    let mut lock = window_state.as_ref().lock();
+    lock.experimental_fullscreen_entered = false;
+    lock.refresh_experimental_display_sync();
+}
+
 extern "C" fn window_will_exit_fullscreen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
     lock.is_exiting_fullscreen = true;
+    lock.refresh_experimental_display_sync();
 
     let min_version = NSOperatingSystemVersion {
         majorVersion: 15,
@@ -3658,6 +3866,8 @@ extern "C" fn window_did_exit_fullscreen(this: &AnyObject, _: Sel, _: *mut AnyOb
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
     lock.is_exiting_fullscreen = false;
+    lock.experimental_fullscreen_entered = false;
+    lock.refresh_experimental_display_sync();
     // Moving the buttons during the transition captures their fullscreen frames.
     // Keep using the native windowed frames when restoring them on the next entry.
     lock.traffic_light_frames = lock.pre_fullscreen_traffic_light_frames.take();
@@ -3719,6 +3929,7 @@ fn update_window_scale_factor(window_state: &Rc<Mutex<MacWindowState>>) {
 extern "C" fn window_did_change_screen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
+    gpui::fast_refresh_slot_reset(lock.handle.window_id());
     lock.start_display_link(&window_state);
     drop(lock);
     update_window_scale_factor(&window_state);
@@ -3818,6 +4029,7 @@ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *
 
         if lock.activated_least_once {
             if let Some(mut callback) = lock.request_frame_callback.take() {
+                gpui::fast_immediate_suspend(lock.handle.window_id());
                 crate::fast::composition::set_presents_with_transaction(&mut lock, true);
                 lock.stop_display_link();
                 drop(lock);
@@ -3962,7 +4174,13 @@ extern "C" fn display_layer(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.lock();
+    if lock.renderer.immediate_allowed()
+        && gpui::fast_defer_native_layer_frame(lock.handle.window_id())
+    {
+        return;
+    }
     if let Some(mut callback) = lock.request_frame_callback.take() {
+        gpui::fast_immediate_suspend(lock.handle.window_id());
         crate::fast::composition::set_presents_with_transaction(&mut lock, true);
         lock.stop_display_link();
         drop(lock);
@@ -3984,8 +4202,18 @@ extern "C" fn step(view: *mut c_void) {
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
 
+    if !lock.renderer.frame_ahead_ready()
+        && !crate::fast::composition::overlay_ready(&lock, lock.handle.window_id())
+    {
+        if let FrameSource::View(source) = &lock.frame_source {
+            source.wake();
+        }
+        return;
+    }
     if let Some(mut callback) = lock.request_frame_callback.take() {
         let signal = match &lock.frame_source {
+            FrameSource::View(source) => source.take_signal(),
+            FrameSource::Legacy(source) => source.take_signal(),
             FrameSource::DisplayLink(Some(frame_source)) => frame_source.take_signal(),
             _ => None,
         };
@@ -4009,14 +4237,26 @@ fn metal_frame(
 ) {
     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
     let mut lock = window_state.lock();
+    let latency_window = lock.handle.window_id();
     let FrameSource::Metal(metal_frames) = &lock.frame_source else {
         return;
     };
+    gpui_apple::display_link::observe_refresh_target(latency_window, update);
     let metal_frames = metal_frames.clone();
+    let base_ready =
+        lock.renderer.order_source_ready(latency_window, 1) && lock.renderer.frame_handoff_ready();
+    if !base_ready && !crate::fast::composition::overlay_ready(&lock, lock.handle.window_id()) {
+        metal_frames.wake();
+        return;
+    }
+    metal_frames.configure_fast(latency_window);
     let Some(mut callback) = lock.request_frame_callback.take() else {
         return;
     };
-    lock.renderer.set_frame_drawable(Some(update.drawable()));
+    let drawable = update.drawable();
+    if base_ready {
+        lock.renderer.set_frame_drawable(Some(drawable));
+    }
     drop(lock);
     metal_frames.begin_frame();
     callback(RequestFrameOptions {
@@ -4028,7 +4268,7 @@ fn metal_frame(
     lock.request_frame_callback = Some(callback);
     // A frame with nothing to draw leaves its drawable unused; releasing it
     // lets the link hand it out again.
-    let used_drawable = lock.renderer.set_frame_drawable(None).is_none();
+    let used_drawable = base_ready && lock.renderer.set_frame_drawable(None).is_none();
     metal_frames.end_frame(used_drawable);
 }
 
@@ -4109,6 +4349,7 @@ extern "C" fn insert_text(
     text: *mut AnyObject,
     replacement_range: NSRange,
 ) {
+    let _callback = gpui::fast_native_callback(4);
     unsafe {
         let is_attributed_string: Bool = msg_send![text, isKindOfClass: class!(NSAttributedString)];
         let text: *mut AnyObject = if is_attributed_string == Bool::YES {
@@ -4132,6 +4373,7 @@ extern "C" fn set_marked_text(
     selected_range: NSRange,
     replacement_range: NSRange,
 ) {
+    let _callback = gpui::fast_native_callback(8);
     unsafe {
         let is_attributed_string: Bool = msg_send![text, isKindOfClass: class!(NSAttributedString)];
         let text: *mut AnyObject = if is_attributed_string == Bool::YES {

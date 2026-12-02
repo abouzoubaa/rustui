@@ -1,0 +1,15 @@
+{
+  "name": "gpui-fast-native-owner-readers-v1-fast",
+  "patch": "gpui-fast-native-owner-readers-v1-fast.patch",
+  "patch_sha256": "fadf1360bff83791c50b8667856028e659bd7606af11aaf877bf2c2349761936",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "3804de208e66702be8f9cf8a6a98406f266048c17f240c201bb724e73eaa59aa",
+      "post_sha256": "84692134f23d5ecd2e44ea5953b0bc549b49fdef564395a26e8b015758a0bc32"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/owner_present.rs": {
+      "pre_sha256": "9f463d28a666298813b0d03272437eaa8399ebca91b378c73cb84b49c19c942c",
+      "post_sha256": "9fab423ea5d393ac356d6081d63d7ed88ae609165a79f3fa444bffb5fc48c932"
+    }
+  }
+}

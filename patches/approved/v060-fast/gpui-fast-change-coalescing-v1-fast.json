@@ -1,0 +1,23 @@
+{
+  "name": "gpui-fast-change-coalescing-v1-fast",
+  "patch": "gpui-fast-change-coalescing-v1-fast.patch",
+  "patch_sha256": "ad31ba05759ab3384d6d0b6d9343afa6b88ee9507d6dd72457c1e29f63e5239a",
+  "files": {
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "6898ecb4f8eb747b15391f736b9afaac49c95cf1d4c9d2056d2353fa376d2116",
+      "post_sha256": "50e327d94a2bfd7e2c3c961b2bd0d2160408191fa5d2cf0f56ca439c495725b0"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/change_present.rs": {
+      "pre_sha256": null,
+      "post_sha256": "860938c75c29fc1acd779695ae4b991d5a69369fd00f09ff8ba31a7ba11649e7"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/immediate_present.rs": {
+      "pre_sha256": "2b4f597f86faa46f8c90a875dbba8355b078f31b3d85be08de4c95f923a7db27",
+      "post_sha256": "62de74b8ffa6b88dd4f5ac184653beb8371ceec9c542c33c6898367c2977fcd8"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/present_order.rs": {
+      "pre_sha256": "292d1531eba52460dea7a6ad13729289e693b693aac4d9578e5791afd60cfc41",
+      "post_sha256": "167ba067eb74acda40da2114f7275aed66059cf63080692f3cdd2094ed77acb9"
+    }
+  }
+}

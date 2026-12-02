@@ -1,0 +1,19 @@
+{
+  "name": "gpui-fast-late-drawable-v1-fast",
+  "patch": "gpui-fast-late-drawable-v1-fast.patch",
+  "patch_sha256": "ed2a12d1778ca6b2c6936e0fe59f7b9ad9d15cb460400d8e5559a4ece1ffcdcf",
+  "files": {
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "d58441004189d78db8a72f01a79faefdcc0cda799d76f461178a1d4781db9c92",
+      "post_sha256": "e8f0887cebe09f805f03a42ddca69c213efec2adce051ec11ab337cc6b9a6eae"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/frame/proof.rs": {
+      "pre_sha256": "8b5fc5b10ea36148764baa8e641a37aa36ecc88df709195606540cb410dd92cc",
+      "post_sha256": "f02a1287c543b242c6abbd06a4c5193d0566f9e985834472e824600534dbef5f"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/late_drawable.rs": {
+      "pre_sha256": null,
+      "post_sha256": "dcd7de03a5209b13edfae43da223e09071a378cb0753dfb0664e1d4229c8d6b9"
+    }
+  }
+}

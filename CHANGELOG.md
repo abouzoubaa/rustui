@@ -2,6 +2,143 @@
 
 ## Unreleased
 
+## 0.6.0 — release candidate
+
+The macOS G5 presentation profile, borrowed editor text and cheap-first Enter are enabled by default. Display sync is enabled. Damage tracking and refresh-slot coalescing remain opt-in. See the [release configuration](docs/RELEASE-0.6.0.md).
+
+
+- The local editor, scroll and log timing budgets now cover the spread across five independently qualified launches on the reference Mac.
+
+- Enter now checks bracket pairs and indentation before consulting syntax. Set `RUSTUI_P4_ENTER_CHEAP_FIRST=0` to restore the previous order.
+
+- Trial Rust 1.100.1 for repository builds and native verification.
+
+- Enable borrowed text for CodeEditor bindings by default. Set `RUSTUI_P4_EDITOR_BORROW_TEXT=0` to restore the copy path.
+
+- Add a headless Lab typing diagnostic for ordinary edits and Rust syntax delimiters.
+
+- Add warm-batch typing and fresh-context phase timings to the headless Lab benchmark.
+
+- Add an opt-in CodeEditor path that compares text in place and writes an owned binding value without temporary copies.
+
+- Lock the GPUI Kit family proof fixture to reproducible dependency versions.
+
+- Added opt-in headless Lab benchmarks for typing, incremental highlighting, scroll and log append.
+
+- Add a release-only fat LTO comparison with external input and matched CPU-time blocks.
+
+- Add deterministic work-count budgets for Lab typing, caret blink, hover, scroll, drag and log append.
+
+- Add an opt-in Lab diagnostic that counts executor submissions, native timers and Metal work per input and frame.
+
+- Generate regular benchmark input in a separate process so Lab CPU and energy exclude the driver’s spin wait.
+
+- Report missed refreshes, displayed position steps and process costs per built frame for the drag and scroll benchmark.
+
+- Decide paired motion benchmarks on retired instructions per input, with cycles, energy and CPU time reported alongside.
+
+- Compare performance in interleaved 20-second blocks, with at least eight qualified pairs and a neutral identical-binary control.
+
+- Measure drag and scroll cadence on synchronized Metal drawables, with separate screen correctness captures.
+
+- Add an opt-in macOS experiment that coalesces motion at display refresh boundaries.
+
+- Add a realistic native typing workload and scene and screen checks for drag and scroll smoothness.
+
+- Add a Lab diagnostic for process CPU per edit, caret blink, drag move and displayed quad change.
+
+- Add opt-in Lab counters for the Stage P work audit.
+
+- Enable the G5 input and editor latency profile by default on macOS. Set `RUSTUI_G5_PROFILE=0` to opt out.
+
+- Exclude Codex and its process tree from Stage P background CPU measurements.
+
+- Compare frozen release builds with sustained F0 workloads and validated CPU samples.
+
+- Document the native library test-runner comparison.
+
+- Move owned values into component callbacks where their last use previously cloned them.
+
+- Let opt-in Metal scroll lists declare stable rows and measure the GPU cost of shifting and presenting them.
+
+- Add opt-in Metal scroll shifting with two retained textures, clipped copies and full-redraw pixel checks.
+
+- Scale the opt-in Metal damage budget to each window, report allocation failures, and retry after a resize.
+
+- Trace Metal damage decisions across native fullscreen transitions and identify when verification exhausts the retained-texture budget.
+
+- Document the Stage G workload verdicts and add opt-in Metal diagnostics for typing costs and damaged pixels.
+
+- Let editors declare changed rows, caret and selection bounds for opt-in Metal damage tracking.
+
+- Add opt-in Metal damage attribution, phase timing, safe disjoint paint reordering, early shift rejection, and a per-view signature cache.
+
+- Add opt-in damage planner diagnostics and a full-display Lab benchmark mode.
+
+- Rebaseline the opt-in Stage G damage candidates on the G5 frame pipeline.
+
+- Add an opt-in G5 performance profile and a three-arm owner comparison.
+
+- Add opt-in changed-range injection reuse to Rust’s draw-first background highlighter.
+
+- Add opt-in native benchmark diagnostics for thread CPU, handler waits and idle wakeups.
+
+- Add content-matched native latency benchmark arms for single-line input and large documents.
+
+- Add opt-in reuse of shaped visible editor lines and native edit and GPU diagnostics.
+
+- Add an opt-in Metal path that prepares tile and instance data before drawable acquisition.
+
+- Add local native-input latency controls for launch mode and passive display-link measurements.
+
+- Add opt-in native input demand routing that holds the immediate frame source across typing bursts.
+
+- Add an opt-in post-event native presentation scheduler with a per-window wake watchdog.
+
+- Opt-in native typing caches structural folds and avoids redundant owner redraws; G5 integration CI verifies the reversible candidate chain.
+
+- G5-3c: admit opt-in immediate frames before scene construction, deduplicate binding events and visible colour updates, and scope background highlighting to edited and visible ranges.
+
+- G5-3b: add opt-in draw-first editor effects, background syntax colours and per-surface immediate change coalescing; retire the drawable reserve experiment.
+
+- Add an off-by-default two-free-drawable comparison and RustUI/F0 display-time and missed-slot diagnostics (G5-3).
+
+- Add per-surface G5-1 presentation-order, source-drain and legacy capacity safety; retain the unadopted NSView experiment off and retire Ahead (G5-2).
+
+- Add an off-by-default input-tick presentation candidate, burst-only input hold, drawable-capacity guard and shared pixel/display-time controls with machine-folder exclusions and owner-authorized CPU-gate bypass labeling (G5-1).
+
+- Explain PX-3 typing draw/present timing with off/on diagnostic CPU profiles (PX-3b).
+
+- Enforce pinned workspace Clippy checks and resolve native workspace lint diagnostics (P1).
+
+- Add a conservative, off-by-default Rust injection highlighter fast path (PX-3 candidate).
+
+- Add opt-in mach-clock latency stage diagnostics and local AppKit/bare Fast references (PX-4).
+
+- Add opt-in G0 state-to-display diagnostics using Metal drawable display times (PX-2 candidate).
+
+- Buffer native frame-recorder output outside measured phases (PX-1 candidate).
+- P0: document damage-off native CPU profiles, logging overhead and measured optimization candidates without runtime changes.
+
+- G0-3: add opt-in full-reference damage verification with window-local disable, and compare native GPU/CPU baselines and frame modes with damage off and on.
+
+- G2-4: add opt-in scissored Partial Metal frames with byte-exact magenta-prefill proofs for hover, caret, moving cards, transparency and encoder restarts.
+
+- G2-3: add opt-in retained Metal frames, byte-exact copies, pre-drawable skips, and a GPU-lifetime-aware 64 MB device budget.
+
+- G2-2: port GPUI Fast's damage planner and tests, with bounded Metal atlas upload observations and conservative surface/scroll-tile fallbacks.
+
+- G2-1: add unblended Metal damage copy/clear pipelines and headless byte-exact copy and scissor-boundary proofs.
+
+- G1-1: publish a scoped presentation-required hint for system requests and sustained fast input, with a conservative default outside frame requests.
+
+- G0-2: add five native Metal benchmark scenes, 60-second GPU/CPU measurements, and an owner-run power capture script.
+
+- G0-1: add opt-in Metal GPU milliseconds per present to RUSTUI_FRAME_LOG, with full-frame mode labels.
+
+- G-T0: support reversible new-file Fast patches, layered damage-stack checks, and regenerated owned sources containing added files.
+- G-P: preserve Stage G plans and licensed upstream source pins; macOS damage tracking precedes Stage B’s theme engine.
+
 ## 0.5.0 — 2026-11-20
 - Preserve Collection cell entities and subscriptions during cached-row replay, with bounded overdraw retention.
 - Adopt GPUI Fast 0.1.14 as the macOS backend; Stage B is next. Owner native/visual review remains pending.

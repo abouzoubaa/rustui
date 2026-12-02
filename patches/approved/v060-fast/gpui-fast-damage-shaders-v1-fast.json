@@ -1,0 +1,23 @@
+{
+  "name": "gpui-fast-damage-shaders-v1-fast",
+  "patch": "gpui-fast-damage-shaders-v1-fast.patch",
+  "patch_sha256": "592ed4bf8b80a2292853beea641a071c7725146e8627e3cc9bcc6c68d156fb59",
+  "files": {
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "19e6f21c984e0f633ea4cb730f8eda6456703c3003a1a3976864c73e56bf298c",
+      "post_sha256": "a7671b3adcbbafca3656e21931a302e3470ea1e515ce50d6610b1475eeed2b0e"
+    },
+    "vendor/gpui-fast-apple-0.1.14/NOTICE": {
+      "pre_sha256": null,
+      "post_sha256": "38bc52285cd2208040e1dc92332912d2f3bdb4bb4eba75e18eda7c3621ed9345"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/shaders.rs": {
+      "pre_sha256": null,
+      "post_sha256": "ac8ec6c2870b2b631fef903e5eac40eb2b694ac461efa5e8c3fd7a1fa3982c8b"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/shaders.metal": {
+      "pre_sha256": "5ceaf9120161fa6f1a1addb171945459b24214d87dfecf6ed70f939b6e869576",
+      "post_sha256": "69cc463a3c2289b7cb503926e3905a728d791924aa6f0e304a52200a484ed25b"
+    }
+  }
+}

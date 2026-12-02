@@ -73,10 +73,36 @@ impl TreeSitterSyntaxContext {
     }
 }
 
+thread_local! {
+    static SYNTAX_CONTEXT_PROBE: std::cell::Cell<Option<[u32; 3]>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Start counting syntax context calls, parse attempts and budget expirations
+/// on this thread until the result is taken.
+pub fn start_syntax_context_probe() {
+    SYNTAX_CONTEXT_PROBE.set(Some([0; 3]));
+}
+
+/// Stop the probe and return calls, parse attempts and budget expirations.
+pub fn take_syntax_context_probe() -> [u32; 3] {
+    SYNTAX_CONTEXT_PROBE.take().unwrap_or_default()
+}
+
+#[cfg(feature = "tree-sitter")]
+fn note_syntax_context_probe(event: usize) {
+    if let Some(mut counters) = SYNTAX_CONTEXT_PROBE.get() {
+        counters[event] += 1;
+        SYNTAX_CONTEXT_PROBE.set(Some(counters));
+    }
+}
+
 #[cfg(feature = "tree-sitter")]
 impl SyntaxContextProvider for TreeSitterSyntaxContext {
     fn context_at(&self, text: &Rope, offset: usize) -> gpui_base::input::SyntaxContext {
         use std::ops::ControlFlow;
+
+        note_syntax_context_probe(0);
 
         let offset = offset.min(text.len());
         let mut cached = self.tree.borrow_mut();
@@ -84,6 +110,7 @@ impl SyntaxContextProvider for TreeSitterSyntaxContext {
             .as_ref()
             .is_none_or(|(cached_text, _)| cached_text != text)
         {
+            note_syntax_context_probe(1);
             let start = web_time::Instant::now();
             let mut progress = |_: &tree_sitter::ParseState| -> ControlFlow<()> {
                 if start.elapsed() > Self::PARSE_BUDGET {
@@ -102,6 +129,7 @@ impl SyntaxContextProvider for TreeSitterSyntaxContext {
                 Some(options),
             );
             if tree.is_none() {
+                note_syntax_context_probe(2);
                 // A timed-out parse must not resume against a different source.
                 parser.reset();
             }

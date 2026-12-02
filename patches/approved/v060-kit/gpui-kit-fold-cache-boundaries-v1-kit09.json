@@ -1,0 +1,23 @@
+{
+  "name": "gpui-kit-fold-cache-boundaries-v1-kit09",
+  "patch": "gpui-kit-fold-cache-boundaries-v1-kit09.patch",
+  "patch_sha256": "a6777e1a945135395b88f38763fd848dc8b81b6fd0f76b2a7522e4ba6cc04c25",
+  "files": {
+    "crates/rustui-gpui-component/.cargo-checksum.json": {
+      "pre_sha256": "fc025d6129a818841b8953935bd6575c70b0830fe95e8101dc4c8ad3128a95b2",
+      "post_sha256": "2118a3cbc78eb608a817c8ab5d88a4df5817d92a01702faa60c8fa5a84ed8ec4"
+    },
+    "crates/rustui-gpui-component/src/highlighter/draw_first_folds.rs": {
+      "pre_sha256": "e4c71bd711d41fb6e05ea9e1f858b2be30c756306b26c72136d1937c512c4bf9",
+      "post_sha256": "375aa2eec63869a32aa15f422414ee821b53fa4376ea65aae0b70b65d8c35035"
+    },
+    "vendor/gpui-component-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "fc025d6129a818841b8953935bd6575c70b0830fe95e8101dc4c8ad3128a95b2",
+      "post_sha256": "2118a3cbc78eb608a817c8ab5d88a4df5817d92a01702faa60c8fa5a84ed8ec4"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/draw_first_folds.rs": {
+      "pre_sha256": "e4c71bd711d41fb6e05ea9e1f858b2be30c756306b26c72136d1937c512c4bf9",
+      "post_sha256": "375aa2eec63869a32aa15f422414ee821b53fa4376ea65aae0b70b65d8c35035"
+    }
+  }
+}

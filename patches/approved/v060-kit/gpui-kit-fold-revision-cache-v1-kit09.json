@@ -1,0 +1,47 @@
+{
+  "name": "gpui-kit-fold-revision-cache-v1-kit09",
+  "patch": "gpui-kit-fold-revision-cache-v1-kit09.patch",
+  "patch_sha256": "54ac9e8f6d94155914e959cbd833375264f310b007fb695553dd62f58b7ff32a",
+  "files": {
+    "crates/rustui-gpui-component/.cargo-checksum.json": {
+      "pre_sha256": "e23cada6b532b601b027f3115ce724c9684375a6d8deee53028001517579a205",
+      "post_sha256": "55ba7c8f5017f987723d71ed7edbe4f131675dbfcfa5e5d0dcbdb068ac260dc0"
+    },
+    "crates/rustui-gpui-component/src/highlighter/draw_first_background.rs": {
+      "pre_sha256": "6ca71c6ddcd697862605c611e240389179a3f205ffb6cd383ad299cb8bf58f27",
+      "post_sha256": "7518b0b4868085c58370ffb635094c3a0982f75a97edec30de61187cddf8393a"
+    },
+    "crates/rustui-gpui-component/src/highlighter/draw_first_cache.rs": {
+      "pre_sha256": "42e83e08de27660b88d4a98bb1d4a7b7402b1a81212471bd2f8cdfa923de7c9c",
+      "post_sha256": "bbea43639f51f99e955bebb7f027ab44ed437f1885e2b9aeb6bba7a6bc573234"
+    },
+    "crates/rustui-gpui-component/src/highlighter/draw_first_folds.rs": {
+      "pre_sha256": null,
+      "post_sha256": "900abfb11bb123891184e3507fea05a598e41e24c1ceec8e3db0b41088423ed0"
+    },
+    "crates/rustui-gpui-component/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "7075f535627ac980cd7ff0ad13feaab3c27b4ad6ef42c2a50117d12d430f793e",
+      "post_sha256": "5e4ae1c01016f8d590faaeba963946d83cb9ab6443d427446b21cc6e296520c7"
+    },
+    "vendor/gpui-component-0.9.1/.cargo-checksum.json": {
+      "pre_sha256": "e23cada6b532b601b027f3115ce724c9684375a6d8deee53028001517579a205",
+      "post_sha256": "55ba7c8f5017f987723d71ed7edbe4f131675dbfcfa5e5d0dcbdb068ac260dc0"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/draw_first_background.rs": {
+      "pre_sha256": "6ca71c6ddcd697862605c611e240389179a3f205ffb6cd383ad299cb8bf58f27",
+      "post_sha256": "7518b0b4868085c58370ffb635094c3a0982f75a97edec30de61187cddf8393a"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/draw_first_cache.rs": {
+      "pre_sha256": "42e83e08de27660b88d4a98bb1d4a7b7402b1a81212471bd2f8cdfa923de7c9c",
+      "post_sha256": "bbea43639f51f99e955bebb7f027ab44ed437f1885e2b9aeb6bba7a6bc573234"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/draw_first_folds.rs": {
+      "pre_sha256": null,
+      "post_sha256": "900abfb11bb123891184e3507fea05a598e41e24c1ceec8e3db0b41088423ed0"
+    },
+    "vendor/gpui-component-0.9.1/src/highlighter/input_adapter.rs": {
+      "pre_sha256": "7075f535627ac980cd7ff0ad13feaab3c27b4ad6ef42c2a50117d12d430f793e",
+      "post_sha256": "5e4ae1c01016f8d590faaeba963946d83cb9ab6443d427446b21cc6e296520c7"
+    }
+  }
+}

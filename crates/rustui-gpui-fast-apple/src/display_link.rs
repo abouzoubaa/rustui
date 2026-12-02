@@ -51,6 +51,7 @@ impl MetalDisplayLinkDelegate {
 /// This wrapper uses the main run loop because GPUI renders on the foreground thread.
 pub struct MetalFrameSource {
     link: Retained<CAMetalDisplayLink>,
+    fast_active: std::cell::Cell<Option<bool>>,
     // The link holds its delegate weakly.
     _delegate: Retained<MetalDisplayLinkDelegate>,
     _main_thread: MainThreadMarker,
@@ -82,9 +83,14 @@ impl MetalFrameSource {
         unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
         Some(Self {
             link,
+            fast_active: Default::default(),
             _delegate: delegate,
             _main_thread: main_thread,
         })
+    }
+
+    pub fn configure_fast(&self, window: gpui::WindowId) {
+        crate::fast::frame_pacing::configure(&self.link, &self.fast_active, window);
     }
 
     /// A paused link delivers no updates and acquires no drawables.
@@ -96,5 +102,13 @@ impl MetalFrameSource {
 impl Drop for MetalFrameSource {
     fn drop(&mut self) {
         self.link.invalidate();
+    }
+}
+
+/// Transfer the predicted presentation edge to the scheduler's monotonic clock.
+pub fn observe_refresh_target(window: gpui::WindowId, update: &CAMetalDisplayLinkUpdate) {
+    if let Some(generation) = gpui::fast_refresh_slot_generation(window) {
+        let target: f64 = unsafe { msg_send![update, targetPresentationTimestamp] };
+        crate::fast::presented::observe_phase(window, generation, target);
     }
 }
