@@ -16,6 +16,10 @@ The pinned Cargo vendoring command independently omitted 334 Git metadata paths.
 
 The Lab's exact optional metrics crate is required by the diagnostic counter feature. The verifier checks its declaration and resolves four shipping configurations as well as the counter-enabled Lab. Both the normal window and floating panel now forward the native accessibility focus query to the content view. The test opens the panel over a main window and focuses its input after mounting. The external observer reported `AXTextField | RustUI release focus` for each. The formatter also detected stale integration-test paths in the owned Kit manifest. Its test target now uses the shipped crate’s integration entry point, including all nine modules.
 
+The first repaired checkout, `b76eb2910cb59ab744e520aa8df898844692bdc6`, passed the shared native verifier, external focus check, workspace formatting, library and integration tests, smoke story and packaged launch. The source test suite still found 23 errors when historical fixtures tried to reverse their patches against newer formatted bytes or newer Cargo wiring. The follow-up gives those fixtures the exact earlier bytes by reversing the approved release patch in a temporary directory. All 34 focused fixture tests then passed, including the hash-tampering and round-trip checks. The historical hashes and assertions remain intact.
+
+CI-equivalent local run on the owner's Mac — not a remote CI pass; self-hosted runner not registered; rerun both jobs on this commit when the runner is available. The two local recipes run `verify-ci-checkout.sh`, the registered-story test and `smoke-playground.sh`, and `verify-release.sh macos`. The latter checks native accessibility, builds and tests the workspace, verifies the optimized executable and dependency notices, and packages the Playground only after all preceding checks pass.
+
 ### Clean candidate release checks
 
 CI-equivalent local run — not a remote CI pass. The owner's Mac tested detached commit `91caabb700cae664b7e2f3099dc8e269ec77877c` with the workflow defaults. Both job checkout checks passed. No self-hosted runner was registered.

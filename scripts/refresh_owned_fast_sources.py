@@ -39,10 +39,18 @@ def source_images(copy, stack_path=None):
     return expected
 
 
-def manifest_wiring():
+def manifest_wiring(stack_path=None):
+    from check_fast_patch_stack import stack_paths
+
     names = json.loads((WIRING.parent / "fast-stack.json").read_text())["patches"]
     names = names[names.index(WIRING.name):]
     paths = [WIRING.parent / name for name in names]
+    for stack in stack_paths(stack_path or DAMAGE_STACK):
+        index = json.loads(stack.read_bytes())
+        for name in index.get("owned_manifest_wiring", []):
+            if name not in index["patches"]:
+                raise ValueError(f"ownership wiring missing from ordered stack: {name}")
+            paths.append(stack.parent / name)
     for path in paths:
         data = json.loads(path.read_text())
         if any(not name.endswith("/Cargo.toml") for name in data["files"]):
@@ -60,7 +68,7 @@ def wired_manifests(root, stack_path=None):
     the unchanged approved wiring patch. The regular applier still proves both
     images and exact reversal before any real file is changed.
     """
-    paths = manifest_wiring()
+    paths = manifest_wiring(stack_path)
     copies = json.loads(SOURCES.read_text())["copies"]
     if all(source_images(copy, stack_path)["Cargo.toml"] == copy["files"]["Cargo.toml"]
            for copy in copies):

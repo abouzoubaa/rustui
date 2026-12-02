@@ -45,14 +45,28 @@ def extract_function(source: str, name: str) -> str:
     raise ValueError(f"unterminated function {name}")
 
 
+def copy_popup_sources(destination):
+    """Peel the newer, hashed formatting patch before replaying historical patches."""
+    from scripts.apply_f0_fast_candidate_patch import run
+    manifest = ROOT / "patches/approved/v060-kit/release-kit-workspace-format.json"
+    with tempfile.TemporaryDirectory() as directory:
+        stage = Path(directory)
+        for relative in set(json.loads(manifest.read_bytes())["files"]) | set(PREIMAGES):
+            target = stage / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, target)
+        run(manifest, "--reverse", stage)
+        for relative in PREIMAGES:
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(stage / relative, target)
+
+
 class AnchoredPopupPatchTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="rustui-popup-patch-test-")
         self.root = Path(self.temp.name)
-        for relative in PREIMAGES:
-            destination = self.root / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / relative, destination)
+        copy_popup_sources(self.root)
         self.assertEqual(
             apply_child_teardown_patch(self.root, reverse=True),
             "reversed",
@@ -358,10 +372,7 @@ fn nested_grabbing_popups_dismiss_leaf_before_parent() { panic!(); }
     def test_approved_patch_postimages_are_active(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rustui-popup-verify-test-") as temporary:
             fixture = Path(temporary)
-            for relative in PREIMAGES:
-                target = fixture / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / relative, target)
+            copy_popup_sources(fixture)
             self.assertEqual(
                 apply_child_teardown_patch(fixture, reverse=True),
                 "reversed",

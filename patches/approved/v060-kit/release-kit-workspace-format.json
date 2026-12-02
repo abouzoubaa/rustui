@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "patch": "release-kit-workspace-format.patch",
-  "patch_sha256": "37eeee385e38abc178058272abd7697a1778b3baa7f6a79229b952666d0c0ecc",
+  "patch_sha256": "61945fcdffa858b9f41eeaa62e973122a97b3693c24ffb0544d2283b6f83d860",
   "files": {
     "crates/rustui-gpui-base/.cargo-checksum.json": {
       "pre_sha256": "805cbc4c91cb214b4de4f9ffdc34b5bd422fe07d418d5e8d7cef402a6dfe19ed",
@@ -38,10 +38,6 @@
     "crates/rustui-gpui-component/.cargo-checksum.json": {
       "pre_sha256": "101891052feb6c82525843679f00808eeab027a682de3ab396eee2db7dbe1274",
       "post_sha256": "727fb22229bc7e6d73eb69c98d9737d9a686ae22d77517e529ba2148e3b72add"
-    },
-    "crates/rustui-gpui-component/Cargo.toml": {
-      "pre_sha256": "73b94614f4f34f53ce0096d696b48409a4680f0f8a29005db07e1ce7dc4ff6e7",
-      "post_sha256": "53446d3225383188a49758507c5149ef731727909a0fe254f13eaec48d7e4e12"
     },
     "crates/rustui-gpui-component/src/list/list.rs": {
       "pre_sha256": "e1e9aa8f4e6ef164a326f56407d7a66f407906187a4148a0592a85a32f5812c7",

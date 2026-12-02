@@ -200,6 +200,12 @@ def main():
     if paths != actual or len(paths) != len(pins):
         raise ValueError(f"vendor inventory differs: {sorted(paths ^ actual)}")
     patches = approved_patches()
+    for pin in pins:
+        listed = pin["approved_vendor_patches"]
+        active = ";".join(path.relative_to(ROOT).as_posix()
+                          for path, _ in patches.get(pin["vendored_path"], [])) or "-"
+        if listed != active:
+            raise ValueError(f"vendor inventory patch order differs: {pin['vendored_path']}")
     args.cache.mkdir(parents=True, exist_ok=True)
     def audit(pin):
         try:

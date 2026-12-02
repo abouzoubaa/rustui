@@ -22,6 +22,7 @@
     "gpui-kit-enter-cheap-first-v1-kit09.json",
     "gpui-kit-enter-cheap-first-default-v1-kit09.json",
     "release-kit-observer-separation.json",
-    "release-kit-workspace-format.json"
+    "release-kit-workspace-format.json",
+    "release-kit-integration-target-wiring.json"
   ]
 }
