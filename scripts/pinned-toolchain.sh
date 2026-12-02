@@ -14,26 +14,55 @@ if [ -z "$_pinned_channel" ]; then
   return 1 2>/dev/null || exit 1
 fi
 
-# Ignore caller/Homebrew compiler overrides, then explicitly use rustup's
-# compiler paths for all rustup invocations in these scripts.
-unset RUSTC RUSTDOC
-_pinned_rustc_path=$(rustup which rustc --toolchain "$_pinned_channel")
-_pinned_rustdoc_path=$(rustup which rustdoc --toolchain "$_pinned_channel")
-export RUSTC="$_pinned_rustc_path"
-export RUSTDOC="$_pinned_rustdoc_path"
+# Validate before any build or machine-readable Cargo output. Keep the
+# diagnostics on stderr so callers can still capture JSON on stdout.
+_pinned_tool() {
+  _pinned_path=$(rustup which "$1" --toolchain "$_pinned_channel") &&
+    [ -x "$_pinned_path" ] &&
+    _pinned_version=$("$_pinned_path" --version) || {
+      printf 'error: cannot resolve executable %s for Rust %s\n' "$1" "$_pinned_channel" >&2
+      return 1
+    }
+  printf '%s -> %s (%s)\n' "$1" "$_pinned_path" "$_pinned_version" >&2
+  case "$_pinned_version " in
+    "$1 $_pinned_channel "*) ;;
+    *) printf 'error: expected %s %s, got %s\n' "$1" "$_pinned_channel" "$_pinned_version" >&2; return 1 ;;
+  esac
+  printf '%s\n' "$_pinned_path"
+}
+
+_pinned_setup() {
+  RUSTC=$(_pinned_tool rustc) || return 1
+  RUSTDOC=$(_pinned_tool rustdoc) || return 1
+  CARGO=$(_pinned_tool cargo) || return 1
+  _pinned_bin=${RUSTC%/*}
+  case "$PATH:" in
+    "$_pinned_bin:"*) ;;
+    *) PATH="$_pinned_bin:$PATH" ;;
+  esac
+  RUSTUP_TOOLCHAIN=$_pinned_channel
+  export RUSTC RUSTDOC CARGO PATH RUSTUP_TOOLCHAIN
+  for _pinned_exe in "$RUSTC" "$RUSTDOC" "$CARGO"; do
+    _pinned_name=${_pinned_exe##*/}
+    if [ "$(command -v "$_pinned_name")" != "$_pinned_exe" ]; then
+      printf 'error: %s on PATH is outside pinned directory %s\n' "$_pinned_name" "$_pinned_bin" >&2
+      return 1
+    fi
+  done
+}
+_pinned_setup || { return 1 2>/dev/null || exit 1; }
 
 pinned_rustup() {
-  RUSTC="$_pinned_rustc_path" RUSTDOC="$_pinned_rustdoc_path" \
-    rustup run "$_pinned_channel" "$@"
+  rustup run "$_pinned_channel" "$@"
 }
 
 pinned_cargo() {
   if [ -f "$_pinned_root/scripts/invalidate_patched_vendor_cache.py" ]; then
     python3 "$_pinned_root/scripts/invalidate_patched_vendor_cache.py" --root "$_pinned_root" -- "$@" || return $?
   fi
-  pinned_rustup cargo "$@"
+  "$CARGO" "$@"
 }
 
 pinned_rustc() {
-  pinned_rustup rustc "$@"
+  "$RUSTC" "$@"
 }

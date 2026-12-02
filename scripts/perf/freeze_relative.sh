@@ -7,7 +7,7 @@ out="$2"
 mkdir "$out"
 out=$(cd "$out" && pwd)
 . scripts/pinned-toolchain.sh
-export PATH="$(dirname "$RUSTC"):$PATH" CARGO_TARGET_DIR="$HOME/.cache/rustui-target"
+export CARGO_TARGET_DIR="$HOME/.cache/rustui-target"
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
 git rev-parse HEAD > "$out/revision"
 pinned_rustc --version > "$out/compiler"

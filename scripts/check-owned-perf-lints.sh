@@ -4,7 +4,6 @@ set -euo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository_root"
 . "$repository_root/scripts/pinned-toolchain.sh"
-export PATH="$(dirname "$RUSTC"):$PATH"
 
 pinned_cargo clippy --locked --offline --lib --bins \
   -p rustui -p rustui-core -p rustui-i18n -p rustui-macros -p rustui-rgpe -- \

@@ -101,22 +101,7 @@ case "${RUSTUI_REMAP_BUILD_PATHS:-0}" in
     0) ;;
     1)
         rustui_repro_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
-        CARGO_ENCODED_RUSTFLAGS="$(python3 -c '
-import os
-from pathlib import Path
-import sys
-
-if "CARGO_ENCODED_RUSTFLAGS" in os.environ:
-    flags = os.environ["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if os.environ["CARGO_ENCODED_RUSTFLAGS"] else []
-else:
-    # Match the whitespace splitting that Cargo applies to unencoded flags.
-    flags = os.environ.get("RUSTFLAGS", "").split()
-cargo_home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo").expanduser()
-flags += ["--remap-path-prefix=" + str(Path(sys.argv[1]).resolve()) + "=/rustui/src",
-          "--remap-path-prefix=" + str(Path(sys.argv[2]).resolve()) + "=/rustui/build",
-          "--remap-path-prefix=" + str(cargo_home.resolve()) + "=/rustui/cargo"]
-print("\x1f".join(flags))
-' "$rustui_repro_root" "$CARGO_TARGET_DIR")"
+        CARGO_ENCODED_RUSTFLAGS="$(python3 "$rustui_repro_root/scripts/release_remap_flags.py" "$rustui_repro_root" "$CARGO_TARGET_DIR")"
         export CARGO_ENCODED_RUSTFLAGS
         ;;
     *)

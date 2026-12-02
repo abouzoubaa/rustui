@@ -19,7 +19,7 @@ class CargoHeadstartTests(unittest.TestCase):
         # Toolchain plumbing tests must not inspect the caller's source stack.
         scripts = root / "launcher/scripts"
         scripts.mkdir(parents=True)
-        for name in ("cargo-headstart", "rustdoc-headstart"):
+        for name in ("cargo-headstart", "rustdoc-headstart", "release_remap_flags.py"):
             target = scripts / name
             target.write_bytes((ROOT / "scripts" / name).read_bytes())
             target.chmod(0o755)
