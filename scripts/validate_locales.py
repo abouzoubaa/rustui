@@ -106,7 +106,7 @@ def main() -> int:
                     or args.lab_root.resolve() != (repository / "apps/rustui-playground/locales").resolve()):
                 raise ValueError("--runtime only validates the bundled repository catalogs")
             command = [
-                str(repository / "scripts/cargo-headstart"), "test", "-p", "rustui-playground",
+                str(repository / "scripts/with-pinned-toolchain"), "cargo", "test", "-p", "rustui-playground",
                 "--lib", "stories::locale_selector::tests::all_bundled_catalogs_pass_runtime_validation",
                 "--locked", "--offline", "--", "--exact",
             ]

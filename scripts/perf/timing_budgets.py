@@ -68,7 +68,7 @@ def machine():
     if any(value is None for value in (uuid, power, power_mode)):
         raise ValueError("could not identify the reference host or active power state")
     try:
-        compiler = command(["rustup", "run", pin, "rustc", "--version"])
+        compiler = command([str(ROOT / "scripts/with-pinned-toolchain"), "rustc", "--version"])
     except (OSError, subprocess.CalledProcessError):
         compiler = "pinned compiler unavailable"
     return {
@@ -325,7 +325,7 @@ def build():
            and key not in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"}}
     command = (
         '. scripts/pinned-toolchain.sh && '
-        'export PATH="$(dirname "$RUSTC"):$PATH" CARGO_TARGET_DIR="$HOME/.cache/rustui-target" && '
+        'export CARGO_TARGET_DIR="$HOME/.cache/rustui-target" && '
         'pinned_cargo bench --no-run -p rustui-lab --bench headless --features headless-bench '
         '--locked --offline --message-format=json-render-diagnostics'
     )

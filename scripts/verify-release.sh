@@ -150,20 +150,20 @@ PY
     fi
     pinned_cargo fmt --all -- --check
     python3 scripts/verify_dependency_boundary.py
-    ./scripts/cargo-headstart check --workspace --all-targets --profile headstart --locked --offline
-    ./scripts/cargo-headstart check --manifest-path examples/external-consumer/Cargo.toml --profile headstart --locked --offline
-    ./scripts/cargo-headstart test --workspace --lib --profile headstart --locked --offline
-    ./scripts/cargo-headstart test --workspace --test '*' --profile headstart --locked --offline
-    ./scripts/cargo-headstart test -p rustui-macros --doc --profile headstart --locked --offline
+    pinned_cargo check --workspace --all-targets --profile headstart --locked --offline
+    pinned_cargo check --manifest-path examples/external-consumer/Cargo.toml --profile headstart --locked --offline
+    pinned_cargo test --workspace --lib --profile headstart --locked --offline
+    pinned_cargo test --workspace --test '*' --profile headstart --locked --offline
+    pinned_cargo test -p rustui-macros --doc --profile headstart --locked --offline
     evidence="$repository_root/target/headstart/evidence/release-checks"
     mkdir -p "$evidence"
-    ./scripts/cargo-headstart metadata --format-version 1 --locked --offline > "$evidence/native-metadata.json"
-    RUSTUI_REMAP_BUILD_PATHS=1 ./scripts/cargo-headstart build -p rustui-playground --release --locked --offline \
-      --message-format=json > "$evidence/native-build.jsonl"
-  if LC_ALL=C grep -aFq -- "$repository_root" "$repository_root/target/headstart/release/rustui-playground"; then
-    echo 'native release binary embeds its build checkout path' >&2
-    exit 1
-  fi
+    pinned_cargo metadata --format-version 1 --locked --offline > "$evidence/native-metadata.json"
+    (
+      CARGO_ENCODED_RUSTFLAGS="$(python3 scripts/release_remap_flags.py "$repository_root" "${CARGO_TARGET_DIR:-$repository_root/target/headstart}")"
+      export CARGO_ENCODED_RUSTFLAGS
+      pinned_cargo build -p rustui-playground --release --locked --offline \
+        --message-format=json > "$evidence/native-build.jsonl"
+    )
     notices="$repository_root/target/headstart/evidence/native-dependency-notices-checked-$(date -u +%Y%m%dT%H%M%SZ)-$$"
     cargo_home="${CARGO_HOME:-$HOME/.cargo}"
     python3 scripts/collect_dependency_notices.py \
@@ -191,6 +191,14 @@ if len(executables) != 1:
 print(executables.pop())
 PY
 )"
+    if [[ ! -x "$binary" ]]; then
+      echo "missing release executable: $binary" >&2
+      exit 1
+    fi
+    if LC_ALL=C grep -aFq -- "$repository_root" "$binary"; then
+      echo 'native release binary embeds its build checkout path' >&2
+      exit 1
+    fi
     RUSTUI_PLAYGROUND_BINARY="$binary" \
     RUSTUI_RELEASE_NOTICES_REQUIRED=1 \
     RUSTUI_RELEASE_NOTICES_DIR="$notices" \

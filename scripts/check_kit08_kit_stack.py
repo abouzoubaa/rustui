@@ -294,7 +294,7 @@ def compile_candidate_workspace(
     target_dir.mkdir(parents=True, exist_ok=True)
     print(f"fixture CARGO_TARGET_DIR={target_dir}")
     normalize_fixture_mtimes(workspace)
-    command = ["rustup", "run", "1.98.0", "cargo", "check"]
+    command = [str(ROOT / "scripts/with-pinned-toolchain"), "cargo", "check"]
     offline = "--compile-online" not in sys.argv[1:]
     if offline:
         command.append("--offline")
@@ -385,7 +385,7 @@ def compile_candidate_workspace(
         )
     outcomes: list[tuple[str, int, str]] = []
     for test_name, package, label, integration_test in proofs:
-        proof_command = ["rustup", "run", "1.98.0", "cargo", "test"]
+        proof_command = [str(ROOT / "scripts/with-pinned-toolchain"), "cargo", "test"]
         if offline:
             proof_command.append("--offline")
         if integration_test is not None:

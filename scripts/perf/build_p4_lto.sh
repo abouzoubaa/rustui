@@ -3,7 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . scripts/pinned-toolchain.sh
-export PATH="$(dirname "$RUSTC"):$PATH"
 [[ "$(uname -s):$(uname -m)" == Darwin:arm64 ]]
 out="$1"
 mkdir -p "$out"

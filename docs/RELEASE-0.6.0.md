@@ -1,6 +1,12 @@
 # RustUI 0.6.0 release preparation
 
-**Release stopped before tagging.** PR #215 merged into main. The native smoke command failed during compiler selection, before running any story tests. P3b passed on the approved-only build.
+**First release attempt stopped before tagging.** PR #215 merged into main. The native smoke command failed during compiler selection, before running any story tests. P3b passed on the approved-only build.
+
+## Release toolchain correction
+
+All three native release tools are selected by the [repository toolchain helper](../scripts/pinned-toolchain.sh). With Homebrew rustc 1.97.1 first on PATH, the corrected story command passed its one test using Cargo, rustc and rustdoc 1.100.1. An external test fixture checked all three commands from a build script and a doctest. A simulated version mismatch in each tool was rejected before the build started.
+
+The two release job recipes require this evidence label: **CI-equivalent local run on the owner's Mac — not a remote CI pass; self-hosted runner not registered; rerun both jobs on this commit when the runner is available**. The previous run below is historical. The release checks must run on the new main revision.
 
 ## Main merge release evidence
 

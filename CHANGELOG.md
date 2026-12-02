@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Release checks use the repository-pinned Cargo, rustc and rustdoc, including tools invoked by build scripts and doctests.
+
 ## 0.6.0 — release candidate
 
 The macOS G5 presentation profile, borrowed editor text and cheap-first Enter are enabled by default. Display sync is enabled. Damage tracking and refresh-slot coalescing remain opt-in. See the [release configuration](docs/RELEASE-0.6.0.md).

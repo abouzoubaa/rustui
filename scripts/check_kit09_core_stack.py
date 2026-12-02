@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import tomllib
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Callable
@@ -28,7 +27,7 @@ from prepare_gpui_kit_09_fixture import (
 
 
 ROOT = Path(__file__).resolve().parent.parent
-TOOLCHAIN = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+PINNED = str(ROOT / "scripts/with-pinned-toolchain")
 DEFAULT_PATCH_DIR = ROOT / "patches/candidate-kit-0.9"
 DEFAULT_OUTPUT = DEFAULT_PATCH_DIR / "core-manifest.json"
 CANDIDATE_ORDER = (
@@ -191,7 +190,7 @@ def compile_core_macos_candidate(
     )[:16]
     target_dir.mkdir(parents=True, exist_ok=True)
     print(f"fixture CARGO_TARGET_DIR={target_dir}")
-    command = ["rustup", "run", TOOLCHAIN, "cargo", "check", "-p", "gpui-pre", "-p", "gpui-pre-macos"]
+    command = [PINNED, "cargo", "check", "-p", "gpui-pre", "-p", "gpui-pre-macos"]
     if "--compile-online" not in sys.argv[1:]:
         command.append("--offline")
     result = subprocess.run(
@@ -213,7 +212,7 @@ def compile_core_macos_candidate(
             "bidi_",
         ):
             proof_command = [
-                "rustup", "run", TOOLCHAIN, "cargo", "test", "-p", "gpui-pre",
+                PINNED, "cargo", "test", "-p", "gpui-pre",
                 "--lib", test_name, "--features", "test-support",
             ]
             if "--compile-online" not in sys.argv[1:]:
