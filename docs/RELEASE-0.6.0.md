@@ -1,14 +1,36 @@
 # RustUI 0.6.0 release preparation
 
-**First release attempt stopped before tagging.** PR #215 merged into main. The native smoke command failed during compiler selection, before running any story tests. P3b passed on the approved-only build.
+**Release stopped before tagging.** The pinned-toolchain correction passed main source CI and the local native smoke job. The local build and packaging job stopped in its first accessibility verifier. P3b previously passed on the approved-only build.
 
 ## Release toolchain correction
 
 All three native release tools are selected by the [repository toolchain helper](../scripts/pinned-toolchain.sh). With Homebrew rustc 1.97.1 first on PATH, the corrected story command passed its one test using Cargo, rustc and rustdoc 1.100.1. An external test fixture checked all three commands from a build script and a doctest. A simulated version mismatch in each tool was rejected before the build started.
 
-The two release job recipes require this evidence label: **CI-equivalent local run on the owner's Mac — not a remote CI pass; self-hosted runner not registered; rerun both jobs on this commit when the runner is available**. The previous run below is historical. The release checks must run on the new main revision.
+The two release job recipes require this evidence label: **CI-equivalent local run on the owner's Mac — not a remote CI pass; self-hosted runner not registered; rerun both jobs on this commit when the runner is available**. The corrected main run and the earlier compiler-selection failure are recorded separately below.
 
-## Main merge release evidence
+## Native release checks on the corrected main commit
+
+CI-equivalent local run on the owner's Mac — not a remote CI pass; self-hosted runner not registered; rerun both jobs on this commit when the runner is available.
+
+Tested [main merge `f762a1c5e4953dcf242bed53850b019a96a8981f`](https://github.com/abouzoubaa/rustui/commit/f762a1c5e4953dcf242bed53850b019a96a8981f) after [main source CI](https://github.com/abouzoubaa/rustui/actions/runs/46804781636) passed. Both native recipes use the [workflow at that revision](https://github.com/abouzoubaa/rustui/blob/f762a1c5e4953dcf242bed53850b019a96a8981f/.github/workflows/ci.yml) and its default build inputs. Each job uses a separate checkout from origin. `EXPECTED_SHA` identifies the merge above. Homebrew Rust 1.97.1 was first on the incoming PATH. The release preflight selects Cargo, rustc and rustdoc 1.100.1.
+
+| Job | Local command | Exit | Output or result |
+| --- | --- | ---: | --- |
+| Native smoke | `git clone --no-checkout --reference-if-able "$REFERENCE" https://github.com/abouzoubaa/rustui.git "$CHECKOUT"` | 0 | Cloned the remote repository. |
+| Native smoke | `git checkout --detach f762a1c5e4953dcf242bed53850b019a96a8981f` | 0 | HEAD is now at f762a1c5e Merge pull request #216 from abouzoubaa/codex/v060-release-evidence |
+| Native smoke | `./scripts/verify-ci-checkout.sh "$EXPECTED_SHA"` | 0 | Clean checkout at the required SHA. No output. |
+| Native smoke | `. scripts/pinned-toolchain.sh && pinned_cargo test -p rustui-playground --lib every_registered_story_mounts_draws_and_exposes_its_title --locked --offline` | 0 | test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 271 filtered out; finished in 1.72s |
+| Native smoke | `scripts/smoke-playground.sh` | 0 | Playground smoke passed: temporary app stayed running for 10 seconds with no new crash report. |
+| Native build and package | `git clone --no-checkout --reference-if-able "$REFERENCE" https://github.com/abouzoubaa/rustui.git "$CHECKOUT"` | 0 | Cloned the remote repository. |
+| Native build and package | `git checkout --detach f762a1c5e4953dcf242bed53850b019a96a8981f` | 0 | HEAD is now at f762a1c5e Merge pull request #216 from abouzoubaa/codex/v060-release-evidence |
+| Native build and package | `./scripts/verify-ci-checkout.sh "$EXPECTED_SHA"` | 0 | Clean checkout at the required SHA. No output. |
+| Native build and package | `./scripts/verify-release.sh macos` | 1 | error: [Errno 2] No such file or directory: '/private/var/folders/t3/sszszn6s4xl0q_5x3rr0c_800000gn/T/rustui-v060-pinned-jobs-lcoqaveh/macos-and-web-builds/vendor/gpui-pre-0.3.9/Cargo.toml' |
+
+The checkout commands use the local Git object database as the optional reference and a fresh directory for each checkout.
+
+The native build recipe exited 1 on its first verifier, `python3 scripts/apply_gpui_tree_accessibility_series.py --verify`. That verifier requires `vendor/gpui-pre-0.3.9/Cargo.toml`. The tested tree contains `vendor/gpui-pre-0.3.12/Cargo.toml` and lacks the required 0.3.9 manifest. The failure occurred before the optimized package was built. Release execution stopped before either external consumer check, the tag or publication.
+
+## First release attempt on the PR #215 merge
 
 **CI-equivalent local run; self-hosted runner not registered.** On 2026-12-02 the local Mac ran the smoke recipe from the [workflow at the merge commit](https://github.com/abouzoubaa/rustui/blob/e22a45122e9a78f18627f445f5079e48a157f3c1/.github/workflows/ci.yml). The selected revision was `e22a45122e9a78f18627f445f5079e48a157f3c1`, the two-parent merge of [PR #215](https://github.com/abouzoubaa/rustui/pull/215). The workflow used its default build inputs. The [PR source job](https://github.com/abouzoubaa/rustui/actions/runs/46794483432) passed. The [main push job](https://github.com/abouzoubaa/rustui/actions/runs/46798395708) was queued at the local stop.
 
