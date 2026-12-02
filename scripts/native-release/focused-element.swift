@@ -55,7 +55,16 @@ do {
             NSLocalizedDescriptionKey: "A trusted accessibility observer and the proof executable are required"
         ])
     }
-    for kind in ["window", "panel"] { try check(CommandLine.arguments[1], kind: kind) }
+    var failures = [String]()
+    for kind in ["window", "panel"] {
+        do { try check(CommandLine.arguments[1], kind: kind) }
+        catch { failures.append(error.localizedDescription) }
+    }
+    if !failures.isEmpty {
+        throw NSError(domain: "RustUIRelease", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: failures.joined(separator: "\n")
+        ])
+    }
 } catch {
     FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
     exit(1)

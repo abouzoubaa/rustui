@@ -50,7 +50,7 @@ The [historical command list](macos-pre-fast.txt) preserves the former order and
 
 ## Build and packaging checks
 
-The native recipe also runs the following checks past its source-verification stage. They were not reached on this attempt.
+The native recipe also runs the following checks past its source-verification stage. The release report gives the outcome of each run.
 
 | Check | Inputs and protection |
 | --- | --- |
@@ -65,3 +65,20 @@ The native recipe also runs the following checks past its source-verification st
 The two Cargo identity preflights passed. Three negative-control tests cover a reintroduced historical verifier, identity changes and dependency reachability. The focused Fast/Kit control suite passed 15 of 15 tests. The original sheet fixture used a test window without a captured accessibility tree. The Fast fixture uses a visual test window and asserts both the Button role and the exact custom label. The other shared assertions run from their original files.
 
 The local native recipe passed approved Kit and Fast verification and the owned-mirror comparison. It then exited 1 at the cosmic-text metadata check. See [the release report](../../docs/RELEASE-0.6.0.md). The full native release gate, native focus probe, build and package still need a passing run.
+
+
+## V060-R active source and native checks
+
+The [vendor inventory](../data/v060-vendor-catalogs.tsv) has one row for each of 968 vendored packages. It identifies the registry origin by name, version and archive checksum, the checkout path, the Cargo source for the two native product closures, the catalog SHA-256, the approved vendor patches in order, and the file and catalog differences found by independent replay. A catalog hash in this inventory identifies the observed bytes. It does not authorize deviations from an official archive or a reviewed patch.
+
+| Entry point | Inputs, callees and acceptance condition |
+| --- | --- |
+| Toolchain and recipe preflight | `pinned-toolchain.sh` reads the release pin and checks Cargo, rustc and rustdoc. `check_native_release.py` uses `with-pinned-toolchain` for locked Darwin Cargo metadata, checks the recipe inputs and Cargo test/example targets, walks non-dev edges of the Playground and consumer, and includes RustUI's dev edges for its bidi proof. |
+| Kit | `apply_gpui_kit_09_stack.py --check` loads the Kit 0.9.1 stack, patch digests and individually recorded postimages, the reviewed Kit Cargo catalog, the promoted Kit extension and owned mirrors. Its extension verification uses the Fast manifest loader and exact patch/reverse routines on temporary files. |
+| Fast | `check_fast_patch_stack.py --verify` walks the base and extension manifests in order. It uses `refresh_owned_fast_sources` to materialize dependency wiring, the single-source and multi-file patch helpers for exact reverse and forward replay, and checks alternative patch postimages. |
+| Owned copies | `verify_owned_gpui_sources.py` compares every declared mirror, invokes `refresh_owned_fast_sources.check_copies` for Fast wiring, and checks allowlisted Base overlays against their approved hashes. Exact package names, versions and vendor paths are in its `OWNED_VENDOR_COPIES` table. |
+| Bidirectional text | `apply_cosmic_bidi_initial_span_patch.py --check` checks the cosmic-text version, approved patch, catalog and patched source. Source CI also runs the exact reverse/apply and corruption tests. RustUI reaches this path package through its dev dependencies. |
+| All origins | `check_vendor_origins.py` authenticates archive bytes, including cached archives, with the inventory's crates.io checksums. It cross-checks registry dependencies with Cargo.lock, reconstructs every ordinary file and applies the literal approved vendor patches in a temporary tree. It checks package identities, the complete file set, catalog hashes and catalog entries. The audit reports all packages with discrepancies. |
+| Dependency boundaries | `verify_dependency_boundary.py` obtains both workspace manifests and the resolved dependency graph with pinned Cargo, then checks declared and transitive boundaries. |
+| Native runtime and packaging | The native job builds the AX example and the Swift observer checks both window classes. It runs workspace formatting, checks and tests, the path-consumer check and macro doctests. It obtains locked Cargo metadata, applies `release_remap_flags.py`, builds the optimized Playground, collects notices from that build using the supplement manifest, and checks that exactly one executable exists and omits the checkout path. `package-app.sh` calls the notice packager and requires the selected binary and notices. Failed independent checks are collected before packaging. |
+| Native smoke | The trusted checkout verifier checks the revision and clean tree. The pinned Cargo story test renders each registered Playground story. `smoke-playground.sh` builds and launches a temporary packaged Playground and checks for new crash reports. |

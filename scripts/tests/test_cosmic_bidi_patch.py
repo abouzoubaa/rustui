@@ -13,6 +13,7 @@ FILES = (
     "vendor/cosmic-text-0.19.0/.cargo-checksum.json",
     "vendor/cosmic-text-0.19.0/src/shape.rs",
     "patches/approved/cosmic-text-initial-bidi-span-v1.patch",
+    "patches/approved/cosmic-text-initial-bidi-span-v1.json",
 )
 
 
@@ -34,6 +35,13 @@ class CosmicBidiPatchTests(unittest.TestCase):
             for action in ("--check", "--reverse", "--apply", "--check", "--reverse"):
                 result = run(action)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            catalog = root / FILES[1]
+            original_catalog = catalog.read_bytes()
+            catalog.write_bytes(original_catalog + b" ")
+            result = run("--apply")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("pristine upstream checksum metadata changed", result.stderr)
+            catalog.write_bytes(original_catalog)
             source = root / FILES[2]
             source.write_text(source.read_text(encoding="utf-8") + "\n", encoding="utf-8")
             result = run("--apply")

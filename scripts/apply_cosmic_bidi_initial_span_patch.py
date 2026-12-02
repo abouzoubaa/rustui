@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -18,7 +19,7 @@ CHECKSUM_FILE = PACKAGE / ".cargo-checksum.json"
 PATCH_SHA256 = "25e91c7a89f5963c4e93b8203bdf4a20025248e6d40f2858f9695599eb7e07ce"
 PREIMAGE_SHA256 = "d94983d9b811c8f7f8b3d3dd8e2dc118d260c28eca829aba9af036ee68582837"
 POSTIMAGE_SHA256 = "6d183b0243467f7033d32ae61d7bba44c34da9fa4b3cecf514962e5207dc681b"
-CHECKSUM_SHA256 = "bc591ed045e132d9d1cea4c3c6e0957191a1634ea5abf8690227072e39ac1b8f"
+MANIFEST = PATCH.with_suffix(".json")
 
 
 def sha256(path: Path) -> str:
@@ -36,7 +37,8 @@ def verify_identity(root: Path) -> tuple[Path, Path, Path]:
         raise ValueError("patch requires cosmic-text 0.19.0")
     if sha256(root / PATCH) != PATCH_SHA256:
         raise ValueError("approved patch SHA-256 mismatch")
-    if sha256(checksum) != CHECKSUM_SHA256:
+    catalog = json.loads((root / MANIFEST).read_bytes())["cargo_catalog"]
+    if catalog["path"] != CHECKSUM_FILE.as_posix() or sha256(checksum) != catalog["sha256"]:
         raise ValueError("pristine upstream checksum metadata changed")
     return package, source, checksum
 

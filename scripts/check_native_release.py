@@ -20,12 +20,14 @@ CHECKS = (
     ("scripts/check_fast_patch_stack.py", "--verify", "--stack", FAST),
     ("scripts/verify_owned_gpui_sources.py", "--fast-stack", FAST),
     ("scripts/apply_cosmic_bidi_initial_span_patch.py", "--check"),
+    ("scripts/verify_dependency_boundary.py",),
+    ("scripts/check_vendor_origins.py",),
 )
 # These entries are also the inventory of executables and checked-in inputs of
 # the build/package tail. A new verifier must acquire an explicit disposition.
 RECIPE_PATHS = {
     "scripts/check_native_release.py", "scripts/native-release/focused-element.swift",
-    "scripts/verify_dependency_boundary.py", "examples/external-consumer/Cargo.toml",
+    "examples/external-consumer/Cargo.toml",
     "scripts/release_remap_flags.py", "scripts/collect_dependency_notices.py",
     "docs/release/notice-supplements/manifest.json", "docs/release/notice-supplements",
     "apps/rustui-playground/package-app.sh",
@@ -135,11 +137,16 @@ if __name__ == "__main__":
     group = args.add_mutually_exclusive_group(required=True)
     group.add_argument("--preflight", action="store_true")
     group.add_argument("--verify", action="store_true")
+    options = args.parse_args()
+    failures = []
     try:
-        options = args.parse_args()
         preflight()
-        if options.verify:
-            for check in CHECKS:
-                subprocess.run([sys.executable, *check], cwd=ROOT, check=True)
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
-        sys.exit(f"native release verification failed: {exc}")
+    except (RuntimeError, ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+        failures.append(f"preflight: {exc}")
+    if options.verify:
+        for check in CHECKS:
+            result = subprocess.run([sys.executable, *check], cwd=ROOT)
+            if result.returncode:
+                failures.append(f"{' '.join(check)} (exit {result.returncode})")
+    if failures:
+        sys.exit("Native release verification failures:\n" + "\n".join(failures))

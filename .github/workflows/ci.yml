@@ -110,8 +110,10 @@ jobs:
         run: |
           rustup toolchain install
           . scripts/pinned-toolchain.sh
-      - name: Check native release inputs against the locked Cargo graph
-        run: python3 scripts/check_native_release.py --preflight
+      - name: Test native release rejection controls
+        run: python3 -m unittest scripts.tests.test_native_release_preflight scripts.tests.test_cosmic_bidi_patch -v
+      - name: Execute native release source verification
+        run: python3 scripts/check_native_release.py --verify
       - name: Verify source state and exact patch replay
         env:
           RUSTUI_CI_EVENT: ${{ github.event_name }}

@@ -16,6 +16,12 @@ class NativeReleasePreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected.*apply_gpui_tree_accessibility_series"):
             native.validate_recipe(recipe.replace(anchor, anchor + f"\n    python3 {old} --verify"), ROOT)
 
+    def test_ci_and_native_run_catalog_rejection(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("run: python3 scripts/check_native_release.py --verify", workflow)
+        self.assertIn(("scripts/apply_cosmic_bidi_initial_span_patch.py", "--check"), native.CHECKS)
+        self.assertIn(("scripts/check_vendor_origins.py",), native.CHECKS)
+
     def test_same_package_name_requires_the_approved_version_source_and_directory(self):
         name, pin, directory = "gpui-component", "0.9.1", "crates/rustui-gpui-component"
         pkg = dict(name=name, version=pin, source=None, manifest_path=str(ROOT / directory / "Cargo.toml"))

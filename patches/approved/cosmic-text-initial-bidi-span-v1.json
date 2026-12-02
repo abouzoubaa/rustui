@@ -13,5 +13,13 @@
       "pre_sha256": "d94983d9b811c8f7f8b3d3dd8e2dc118d260c28eca829aba9af036ee68582837",
       "post_sha256": "6d183b0243467f7033d32ae61d7bba44c34da9fa4b3cecf514962e5207dc681b"
     }
+  },
+  "cargo_catalog": {
+    "path": "vendor/cosmic-text-0.19.0/.cargo-checksum.json",
+    "sha256": "98eab800236bf1f87e243eceee33317beb8bd984fefe274d05a181920acc57fd",
+    "previous_sha256": "bc591ed045e132d9d1cea4c3c6e0957191a1634ea5abf8690227072e39ac1b8f",
+    "origin_commit": "d5de1825ea65db9ffad0e36ae70c1b52685306a1",
+    "registry_checksum": "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73",
+    "reason": "Includes the official .gitattributes and .gitignore entries and removes the old $comment. All 113 archive members match vendor after exact patch replay."
   }
 }

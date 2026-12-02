@@ -1,8 +1,16 @@
 # RustUI 0.6.0 release preparation
 
-**Release stopped before tagging.** On the maintenance branch, the native release check now reaches the approved Fast and Kit stacks and passes both. The next check rejects the vendored checksum catalog for cosmic-text 0.19.0. The earlier local runs on main are recorded below.
+**First verifier-maintenance attempt.** On the maintenance branch, the native release check now reaches the approved Fast and Kit stacks and passes both. The next check rejects the vendored checksum catalog for cosmic-text 0.19.0. The earlier local runs on main are recorded below.
 
-## Native verifier maintenance on the release branch
+## V060-R consolidated repair
+
+Source CI on `63e2ed994` **failed** with Clippy `bool_comparison` at `tracked_dialog.rs:29`. The repair preserves the assertion and uses negation.
+
+The crates.io index checksum for cosmic-text 0.19.0 is `be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73`. The downloaded official archive matched it. Applying the exact approved patch in a temporary directory produced a byte match for all 113 files including both changes to `src/shape.rs`. The current catalog maps all 113 pristine files to their official digests. The approved manifest records the old and new catalog hashes and their origin.
+
+The [full vendor inventory](../scripts/data/v060-vendor-catalogs.tsv) and [check inventory](../scripts/historical/README.md) document the wider comparison. Of 968 checksum-authenticated archives, 632 matched after patch replay and 336 had differences. For 311 the file differences are confined to Git ignore/attributes metadata. Other findings include 19 missing package lockfiles, two missing original manifests, two added Cargo cache markers, and two Kit manifests with an extra optional dependency flag recorded by the separate approved Kit source check. Two inactive `cc` versions (1.11.1 and 1.11.2) are each missing four Rust source files under `src/target`; repository ignore rules match those paths. Both native product graphs resolve `cc` 1.8.0. The audit retains the failures for disposition.
+
+## First native verifier maintenance run on the release branch
 
 In the worktree based on main `f762a1c5e`, `CARGO_TARGET_DIR="$HOME/.cache/rustui-target" ./scripts/verify-release.sh macos` exited 1. The failing command was `python3 scripts/apply_cosmic_bidi_initial_span_patch.py --check`. It reported `pristine upstream checksum metadata changed`. This was a pre-merge local verification run. The [verifier inventory](../scripts/historical/README.md) maps the previous recipe to the shipped dependencies, behavioural tests and outstanding evidence.
 
