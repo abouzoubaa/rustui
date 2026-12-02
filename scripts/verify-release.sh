@@ -107,47 +107,13 @@ PY
     python3 scripts/verify_theme_adapter_coverage.py
     ;;
   macos)
-    verify_tree_accessibility_series
-    python3 scripts/apply_gpui_base_button_disabled_patch.py --verify
-    python3 scripts/apply_gpui_base_focus_trap_accessibility_v1_patch.py --verify
-    python3 scripts/verify_r15b_popup_menu_patch_stack.py
-    python3 scripts/apply_r15b_menu_item_disabled_v1_patch.py --verify
-    python3 scripts/apply_r15b_dropdown_menu_refresh_v1_patch.py --verify
-    python3 scripts/apply_gpui_component_sheet_close_accessibility_v2_patch.py --verify
-    python3 scripts/verify_r15_tree_patch_stack.py
-    python3 scripts/apply_gpui_primary_mousedown_click_v2_patch.py --verify
-    python3 scripts/apply_gpui_selectable_list_semantics_v2_patch.py --verify
-    python3 scripts/apply_gpui_component_tracked_dialog_focus_v2_patch.py --verify
-    python3 scripts/apply_gpui_base_resize_first_move.py --verify
-    python3 scripts/apply_gpui_base_slider_set_value_v2_patch.py --verify
-    python3 scripts/apply_gpui_component_slider_accessibility_label_v2_patch.py --verify
-    python3 scripts/verify_g10_grid_debug_patch_stack.py
-    python3 scripts/apply_r15_button_disabled_focus_v1_patch.py --verify
-    python3 scripts/apply_r15_breadcrumb_disabled_v1_patch.py --verify
-    python3 scripts/apply_r15_sidebar_disabled_v1_patch.py --verify
-    python3 scripts/verify_gpui_base_slider_patch_stack.py
-    python3 scripts/apply_block_stack_symbol_patch.py --verify
-    python3 scripts/apply_gpui_component_calendar_locale_patch.py --check
-    python3 scripts/apply_gpui_input_placeholder_color_patch.py --check
-    python3 scripts/verify_gpui_calendar_patch_stack.py
-    python3 scripts/apply_gpui_component_select_title_patch.py --check
-    python3 scripts/apply_gpui_select_rtl_patch.py --verify
-    python3 scripts/apply_gpui_select_popup_rtl_patch.py --verify
-    python3 scripts/apply_gpui_component_web_syntax_patch.py --check
-    python3 scripts/apply_gpui_component_web_syntax_runtime_patch.py --check
-    python3 scripts/apply_cosmic_bidi_initial_span_patch.py --check
-    python3 scripts/verify_gpui_web_patch_stack.py --native-only
-    python3 scripts/apply_gpui_macos_focused_element_patch.py --verify
-    python3 scripts/apply_gpui_modal_focus_recovery_patch.py --verify
-    python3 scripts/apply_gpui_inert_focus_scope_patch.py --verify
-    python3 scripts/apply_gpui_validation_grid_a11y_patch.py --verify
-    python3 scripts/apply_g10_parent_node_id_v1_patch.py --verify
-    # Native popup patches are part of the activated Kit 0.9 stack; verify the complete stack.
-    python3 scripts/apply_gpui_kit_09_stack.py --check
+    python3 scripts/check_native_release.py --verify
     if [[ "$(uname -s)" != Darwin ]]; then
       echo 'The macos release check requires a macOS host.' >&2
       exit 2
     fi
+    pinned_cargo build -p rustui --example native_release_focus --profile headstart --locked --offline
+    swift scripts/native-release/focused-element.swift "${CARGO_TARGET_DIR:-$repository_root/target/headstart}/headstart/examples/native_release_focus"
     pinned_cargo fmt --all -- --check
     python3 scripts/verify_dependency_boundary.py
     pinned_cargo check --workspace --all-targets --profile headstart --locked --offline

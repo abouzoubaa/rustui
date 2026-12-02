@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Native release verification now checks the shipped Fast and Kit graph and exercises the focused text input through macOS accessibility.
+
 - Release checks use the repository-pinned Cargo, rustc and rustdoc, including tools invoked by build scripts and doctests.
 
 ## 0.6.0 — release candidate

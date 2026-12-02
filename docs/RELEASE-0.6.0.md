@@ -1,6 +1,20 @@
 # RustUI 0.6.0 release preparation
 
-**Release stopped before tagging.** The pinned-toolchain correction passed main source CI and the local native smoke job. The local build and packaging job stopped in its first accessibility verifier. P3b previously passed on the approved-only build.
+**Release stopped before tagging.** On the maintenance branch, the native release check now reaches the approved Fast and Kit stacks and passes both. The next check rejects the vendored checksum catalog for cosmic-text 0.19.0. The earlier local runs on main are recorded below.
+
+## Native verifier maintenance on the release branch
+
+In the worktree based on main `f762a1c5e`, `CARGO_TARGET_DIR="$HOME/.cache/rustui-target" ./scripts/verify-release.sh macos` exited 1. The failing command was `python3 scripts/apply_cosmic_bidi_initial_span_patch.py --check`. It reported `pristine upstream checksum metadata changed`. This was a pre-merge local verification run. The [verifier inventory](../scripts/historical/README.md) maps the previous recipe to the shipped dependencies, behavioural tests and outstanding evidence.
+
+| cosmic-text 0.19.0 input | Approved SHA-256 | Worktree comparison |
+| --- | --- | --- |
+| Initial bidi span patch | `25e91c7a89f5963c4e93b8203bdf4a20025248e6d40f2858f9695599eb7e07ce` | Exact match |
+| Patched `src/shape.rs` | `6d183b0243467f7033d32ae61d7bba44c34da9fa4b3cecf514962e5207dc681b` | Exact match |
+| `.cargo-checksum.json` | `bc591ed045e132d9d1cea4c3c6e0957191a1634ea5abf8690227072e39ac1b8f` | Actual SHA-256 `98eab800236bf1f87e243eceee33317beb8bd984fefe274d05a181920acc57fd` |
+
+The catalog changed in [the Kit 0.8 integration](https://github.com/abouzoubaa/rustui/commit/d5de1825ea65db9ffad0e36ae70c1b52685306a1). Comparing it with the preceding revision shows the same package checksum and the same digest for every previously listed file. The new catalog includes `.gitattributes` and `.gitignore` and omits the former `$comment` field.
+
+Both Cargo graph preflights passed. The preflight unit suite passed all three tests, including rejection of a stale verifier reference. The focused control suite passed 15 tests on the shipped Fast and Kit crates. The native focus example built and its Swift observer type-checked. The release command stopped before running that observer, the remaining behavioural checks and packaging. The post-merge job recipes and external-consumer release checks remain pending.
 
 ## Release toolchain correction
 
