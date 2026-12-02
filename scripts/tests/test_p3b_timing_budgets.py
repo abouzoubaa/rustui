@@ -1,4 +1,5 @@
 """Deterministic tests for the local timing gate. Never launches a benchmark in CI."""
+import json
 from pathlib import Path
 import sys
 import tomllib
@@ -14,6 +15,8 @@ from timing_budgets import (  # noqa: E402
     METRICS,
     WORKLOADS,
     assessment,
+    collect_five,
+    five_run_budgets,
     run_gate,
     control_changes,
     control_failures,
@@ -139,6 +142,62 @@ class TimingBudgetTests(unittest.TestCase):
         self.assertAlmostEqual(item["baseline"], 10.1)
         self.assertAlmostEqual(item["aa_spread"], .2)
         self.assertAlmostEqual(item["limit"], 10.5)
+
+    def test_five_launches_calibrate_from_midpoints_and_preserve_aa_floor(self):
+        base = {key: dict.fromkeys(METRICS, 10.0) for key in WORKLOADS}
+        floors = make_budgets([(base, base)])
+        for row in floors.values():
+            row["wall_p10_ms"]["margin"] = 5
+            row["wall_p10_ms"]["limit"] += 5
+        launches = []
+        for center in (10.0, 13.0, 11.0, 14.0, 12.0):
+            a = {key: dict(cpu_ms=center - 0.05, wall_p10_ms=10) for key in WORKLOADS}
+            b = {key: dict(cpu_ms=center + 0.05, wall_p10_ms=10) for key in WORKLOADS}
+            launches.append((a, b))
+        calibrated = five_run_budgets(launches, floors)
+        validate_budgets(calibrated)
+        for key in WORKLOADS:
+            cpu = calibrated[key]["cpu_ms"]
+            self.assertEqual((cpu["run_min"], cpu["baseline"], cpu["run_max"]), (10, 12, 14))
+            self.assertEqual((cpu["margin"], cpu["limit"]), (6, 18))
+            self.assertEqual(calibrated[key]["wall_p10_ms"]["margin"], 5)
+        # Recalibration retains the A/A floor, not an earlier between-launch allowance.
+        stable = five_run_budgets([(base, base)] * 5, calibrated)
+        self.assertEqual(stable["scroll"]["cpu_ms"]["margin"], 0)
+
+    def test_calibration_rejects_missing_or_unstable_full_launch(self):
+        base = self.baseline
+        for invalid in ([(base, base)] * 4, [(base, base)] * 4 + [({}, {})]):
+            with self.assertRaises(ValueError):
+                five_run_budgets(invalid, self.budgets)
+        noisy = deepcopy(base)
+        noisy["scroll"]["cpu_ms"] *= 2
+        with self.assertRaisesRegex(ValueError, "unstable run"):
+            five_run_budgets([(base, base)] * 4 + [(base, noisy)], self.budgets)
+
+    def test_calibration_replaces_whole_launch_once_without_reusing_its_good_rows(self):
+        attempts = []
+
+        def worker(command, check):
+            self.assertTrue(check)
+            path = Path(command[-1])
+            attempts.append(path.stem)
+            a = deepcopy(self.baseline)
+            b = deepcopy(a)
+            if path.stem in {"1-1", "4-1", "4-2"}:
+                b["scroll"]["cpu_ms"] *= 2
+            else:
+                a["log"]["cpu_ms"] = b["log"]["cpu_ms"] = 123.0
+            path.write_text(json.dumps({"a": a, "b": b, "binary": "frozen"}))
+
+        with (patch("timing_budgets.freeze", return_value="frozen"),
+              patch("timing_budgets.subprocess.run", side_effect=worker),
+              redirect_stdout(StringIO()) as output):
+            pairs = collect_five(Path("bench"), self.reference)
+        self.assertEqual(attempts, ["1-1", "1-2", "2-1", "3-1", "4-1", "4-2", "5-1"])
+        self.assertEqual(len(pairs), 4)
+        self.assertTrue(all(a["log"]["cpu_ms"] == 123.0 for a, _ in pairs))
+        self.assertIn("run 4, attempt 2: UNQUALIFIED", output.getvalue())
 
     def test_rare_samples_score_cpu_and_wall_separately(self):
         rows = "\n".join(f"HEADLESS_EDIT_SAMPLE string-close {i} {i * 1000} 0.001 "

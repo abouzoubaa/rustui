@@ -7,7 +7,7 @@
 The macOS G5 presentation profile, borrowed editor text and cheap-first Enter are enabled by default. Display sync is enabled. Damage tracking and refresh-slot coalescing remain opt-in. See the [release configuration](docs/RELEASE-0.6.0.md).
 
 
-- Add a local-only headless timing gate for editor, scrolling, and log work on the calibrated Mac.
+- The local editor, scroll and log timing budgets now cover the spread across five independently qualified launches on the reference Mac.
 
 - Enter now checks bracket pairs and indentation before consulting syntax. Set `RUSTUI_P4_ENTER_CHEAP_FIRST=0` to restore the previous order.
 

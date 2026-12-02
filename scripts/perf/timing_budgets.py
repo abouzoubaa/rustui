@@ -13,6 +13,7 @@ import re
 from statistics import mean, median
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 from run_headless import freeze, percentile, summarize
@@ -204,9 +205,73 @@ def make_budgets(pairs):
     return budgets
 
 
+def five_run_budgets(pairs, previous):
+    """Each qualified launch contributes exactly one midpoint per metric."""
+    if len(pairs) != 5:
+        raise ValueError("calibration requires five complete, qualified runs")
+    midpoints = []
+    for a, b in pairs:
+        if a.keys() != WORKLOADS or b.keys() != WORKLOADS:
+            raise ValueError("incomplete calibration run")
+        if control_failures(control_changes(a, b)):
+            raise ValueError("unstable run cannot contribute to calibration")
+        midpoints.append(midpoint(a, b))
+    budgets = {}
+    for key in sorted(WORKLOADS):
+        budgets[key] = {"qualified_pairs": 5}
+        for metric in METRICS:
+            prior = previous[key][metric]
+            values = [run[key][metric] for run in midpoints]
+            low, high, center = min(values), max(values), median(values)
+            floor = prior.get("aa_margin", prior["margin"])
+            margin = max(floor, 1.5 * (high - low))
+            budgets[key][metric] = dict(
+                baseline=center, aa_spread=prior["aa_spread"], aa_margin=floor,
+                run_min=low, run_max=high, margin=margin, limit=center + margin)
+    return budgets
+
+
+def calibration_launch(binary, reference, out):
+    """Invoked in a separate interpreter for each complete A/A launch."""
+    digest = freeze(binary)
+    if differences(reference, machine()):
+        raise ValueError("reference changed before the calibration run")
+    a, b = capture_pair(binary)
+    print_pair(a, b)
+    if freeze(binary) != digest or differences(reference, machine()):
+        raise ValueError("reference or executable changed during the calibration run")
+    out.write_text(json.dumps({"binary": digest, "a": a, "b": b}, allow_nan=False))
+
+
+def collect_five(binary, reference):
+    digest = freeze(binary)
+    pairs = []
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        identity = root / "reference.json"
+        identity.write_text(json.dumps(reference))
+        for slot in range(1, 6):
+            for attempt in (1, 2):
+                print(f"Calibration run {slot}/5, A/A attempt {attempt}/2", flush=True)
+                result = root / f"{slot}-{attempt}.json"
+                subprocess.run([sys.executable, __file__, "--calibration-launch",
+                                str(binary), str(identity), str(result)], check=True)
+                data = json.loads(result.read_text())
+                if data["binary"] != digest:
+                    raise ValueError("calibration binary identity changed")
+                a, b = data["a"], data["b"]
+                unstable = control_failures(control_changes(a, b))
+                if not unstable:
+                    pairs.append((a, b))
+                    print(f"Calibration run {slot}, attempt {attempt}: QUALIFIED", flush=True)
+                    break
+                print(f"Calibration run {slot}, attempt {attempt}: UNQUALIFIED {unstable}", flush=True)
+    return pairs
+
+
 def write_budgets(path, reference, budgets):
     lines = ["# P3b reference calibration. All timing values are milliseconds per operation.",
-             "# Margin = twice the neutral A/A range, rounded up to a microsecond.", "",
+             "# Margin = max(A/A-derived allowance, 1.5 × range of five qualified run midpoints).", "",
              "[reference]"]
     lines.extend(f"{key} = {json.dumps(value)}" for key, value in reference.items())
     for key, values in budgets.items():
@@ -232,7 +297,10 @@ def validate_budgets(budgets):
         for metric in METRICS:
             values = workload[metric]
             expected_fields = {"baseline", "aa_spread", "margin", "limit"}
-            if not isinstance(values, dict) or values.keys() != expected_fields or any(
+            launch_fields = {"aa_margin", "run_min", "run_max"}
+            if not isinstance(values, dict) or values.keys() not in (
+                expected_fields, expected_fields | launch_fields
+            ) or any(
                 type(value) not in (int, float) or not math.isfinite(value) or value < 0
                 for value in values.values()
             ):
@@ -242,6 +310,13 @@ def validate_budgets(budgets):
                                         rel_tol=0, abs_tol=2e-9)
                     or values["margin"] < 2 * values["aa_spread"] - 2e-9):
                 raise ValueError(f"{key} {metric}: limit differs from the calibration")
+            if launch_fields <= values.keys():
+                low, high = values["run_min"], values["run_max"]
+                expected = max(values["aa_margin"], 1.5 * (high - low))
+                if (workload["qualified_pairs"] != 5 or not 0 < low <= values["baseline"] <= high
+                        or values["aa_margin"] < 2 * values["aa_spread"] - 2e-9
+                        or not math.isclose(values["margin"], expected, rel_tol=0, abs_tol=3e-9)):
+                    raise ValueError(f"{key} {metric}: inconsistent between-run calibration")
 
 
 def build():
@@ -327,9 +402,14 @@ def run_gate(binary, reference, budgets):
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--calibrate", type=Path, help="write a new reference file from two A/A pairs")
+    parser.add_argument("--calibrate", type=Path, help="measure five independently qualified launches and write their budgets")
+    parser.add_argument("--calibration-launch", nargs=3, type=Path, help="internal: capture one full A/A run")
     args = parser.parse_args()
     try:
+        if args.calibration_launch:
+            binary, identity, out = args.calibration_launch
+            calibration_launch(binary, json.loads(identity.read_text()), out)
+            return 0
         observed = machine()
         if args.calibrate:
             if observed.get("system") != "Darwin" or not observed.get("compiler", "").startswith("rustc "):
@@ -348,17 +428,19 @@ def main():
         print(f"Plain release binary SHA-256 {freeze(binary)}", flush=True)
         if not args.calibrate:
             return run_gate(binary, observed, budgets)
-        pairs = []
-        for attempt in (1, 2):
-            print(f"Calibration A/A set {attempt}/2", flush=True)
-            a, b = capture_pair(binary)
-            print_pair(a, b)
-            pairs.append((a, b))
-            if changed := differences(observed, machine()):
-                print("INCONCLUSIVE: machine configuration changed during calibration")
-                print("\n".join(changed))
-                return 2
-        write_budgets(args.calibrate, observed, make_budgets(pairs))
+        config = tomllib.loads(BUDGET_FILE.read_text())
+        validate_reference(config["reference"])
+        validate_budgets(config["workload"])
+        pairs = collect_five(binary, observed)
+        if len(pairs) != 5:
+            print(f"INCONCLUSIVE: {len(pairs)} of 5 calibration runs qualified; ceilings not written")
+            return 2
+        if differences(config["reference"], observed):
+            # Preserve the initial two-pair A/A floor on a newly calibrated host.
+            floors = make_budgets(pairs[:2])
+        else:
+            floors = config["workload"]
+        write_budgets(args.calibrate, observed, five_run_budgets(pairs, floors))
         return 0
     except (KeyError, ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"INVALID: {error}", file=sys.stderr)
