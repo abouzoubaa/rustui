@@ -9,7 +9,7 @@ from apply_f0_fast_candidate_patch import run
 from check_work_budgets import prepare_allocator_sources
 
 ROOT = Path(__file__).resolve().parents[1]
-PROBES = ROOT / "patches/proposed/v060-isolated-work-counts.json"
+PROBES = ROOT / "patches/proposed/v060-r-isolated-work-counts.json"
 
 
 def stage(root, destination, manifest):
