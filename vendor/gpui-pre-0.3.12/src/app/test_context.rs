@@ -468,8 +468,14 @@ impl TestAppContext {
     }
 
     /// Returns the last anchor rectangle sent to a test popup window.
-    pub fn anchored_popup_anchor_rect(&self, window_handle: AnyWindowHandle) -> Option<Bounds<Pixels>> {
-        self.test_window(window_handle).0.lock().last_anchored_popup_anchor_rect
+    pub fn anchored_popup_anchor_rect(
+        &self,
+        window_handle: AnyWindowHandle,
+    ) -> Option<Bounds<Pixels>> {
+        self.test_window(window_handle)
+            .0
+            .lock()
+            .last_anchored_popup_anchor_rect
     }
 
     /// Simulates a change in whether the platform is presenting the window.

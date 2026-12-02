@@ -21,6 +21,7 @@
     "gpui-fast-g-r2e-scoped-editor-damage-v1-fast.json",
     "gpui-kit-enter-cheap-first-v1-kit09.json",
     "gpui-kit-enter-cheap-first-default-v1-kit09.json",
-    "release-kit-observer-separation.json"
+    "release-kit-observer-separation.json",
+    "release-kit-workspace-format.json"
   ]
 }

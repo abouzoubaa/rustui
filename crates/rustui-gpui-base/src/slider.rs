@@ -448,7 +448,11 @@ impl SliderState {
             return;
         };
         let value = *value as f32;
-        if !value.is_finite() || !self.min.is_finite() || !self.max.is_finite() || self.min > self.max {
+        if !value.is_finite()
+            || !self.min.is_finite()
+            || !self.max.is_finite()
+            || self.min > self.max
+        {
             return;
         }
         let value = if value <= self.min {

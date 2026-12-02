@@ -560,7 +560,10 @@ where
         let bounds = self.state.bounds;
         // The list virtualizes rows, so its intrinsic width cannot represent every
         // title. Cache measurements while the visible titles and font are unchanged.
-        let automatic_menu_width = if self.state.open && self.auto_fit_menu && matches!(self.state.menu_width, Length::Auto) {
+        let automatic_menu_width = if self.state.open
+            && self.auto_fit_menu
+            && matches!(self.state.menu_width, Length::Auto)
+        {
             let style = window.text_style();
             let font = style.font();
             let font_size = match self.state.size {
@@ -580,7 +583,13 @@ where
                 }
             }
             let text_width = match &self.auto_width_cache {
-                Some(cache) if cache.titles == titles && cache.font == font && cache.font_size == font_size => cache.text_width,
+                Some(cache)
+                    if cache.titles == titles
+                        && cache.font == font
+                        && cache.font_size == font_size =>
+                {
+                    cache.text_width
+                }
                 _ => {
                     let mut width = px(0.);
                     for title in &titles {
@@ -594,10 +603,20 @@ where
                                 underline: None,
                                 strikethrough: None,
                             };
-                            width = width.max(window.text_system().shape_line(text, font_size, &[run], None).width);
+                            width = width.max(
+                                window
+                                    .text_system()
+                                    .shape_line(text, font_size, &[run], None)
+                                    .width,
+                            );
                         }
                     }
-                    self.auto_width_cache = Some(AutoWidthCache { titles, font, font_size, text_width: width });
+                    self.auto_width_cache = Some(AutoWidthCache {
+                        titles,
+                        font,
+                        font_size,
+                        text_width: width,
+                    });
                     width
                 }
             };
@@ -704,41 +723,44 @@ where
                 )
                 .when(self.state.open, |this| {
                     this.child(
-                        deferred(crate::popover::dropdown_popup(
-                            ("select-popup", cx.entity_id()),
-                            bounds,
-                            v_flex()
-                                .occlude()
-                                .debug_selector(|| "rustui-select-popup-test".to_owned())
-                                .map(|this| match self.state.menu_width {
-                                    Length::Auto => this.w(automatic_menu_width),
-                                    Length::Definite(w) => this.w(w),
-                                })
-                                .popover_style(cx)
-                                .child(
-                                    List::new(&self.state.list)
-                                        .when_some(
-                                            self.state.search_placeholder.clone(),
-                                            |this, placeholder| {
-                                                this.search_placeholder(placeholder)
-                                            },
-                                        )
-                                        .with_size(self.state.size)
-                                        .max_h(self.state.menu_max_h)
-                                        .when_some(self.state.scroll_bounce, |list, on| {
-                                            list.scroll_bounce(on)
-                                        })
-                                        .paddings(Edges::all(DROPDOWN_LIST_PADDING)),
-                                )
-                                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                    this.escape(&Cancel, window, cx);
-                                })),
-                            cx,
-                        ).align(if self.right_to_left {
-                            gpui_base::Align::End
-                        } else {
-                            gpui_base::Align::Start
-                        }))
+                        deferred(
+                            crate::popover::dropdown_popup(
+                                ("select-popup", cx.entity_id()),
+                                bounds,
+                                v_flex()
+                                    .occlude()
+                                    .debug_selector(|| "rustui-select-popup-test".to_owned())
+                                    .map(|this| match self.state.menu_width {
+                                        Length::Auto => this.w(automatic_menu_width),
+                                        Length::Definite(w) => this.w(w),
+                                    })
+                                    .popover_style(cx)
+                                    .child(
+                                        List::new(&self.state.list)
+                                            .when_some(
+                                                self.state.search_placeholder.clone(),
+                                                |this, placeholder| {
+                                                    this.search_placeholder(placeholder)
+                                                },
+                                            )
+                                            .with_size(self.state.size)
+                                            .max_h(self.state.menu_max_h)
+                                            .when_some(self.state.scroll_bounce, |list, on| {
+                                                list.scroll_bounce(on)
+                                            })
+                                            .paddings(Edges::all(DROPDOWN_LIST_PADDING)),
+                                    )
+                                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                        this.escape(&Cancel, window, cx);
+                                    })),
+                                cx,
+                            )
+                            .align(if self.right_to_left {
+                                gpui_base::Align::End
+                            } else {
+                                gpui_base::Align::Start
+                            }),
+                        )
                         .with_priority(gpui_base::POPUP_PRIORITY),
                     )
                 }),
@@ -991,7 +1013,10 @@ where
 
 #[cfg(test)]
 mod tests {
-    use gpui::{AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderOnce as _, Styled as _, TestAppContext, Window, div, px, size};
+    use gpui::{
+        AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+        Render, RenderOnce as _, Styled as _, TestAppContext, Window, div, px, size,
+    };
 
     use crate::{
         IndexPath,
@@ -1338,5 +1363,4 @@ mod tests {
         let popup = cx.debug_bounds("rustui-select-popup-test").unwrap();
         assert_eq!(popup.right(), trigger.right());
     }
-
 }

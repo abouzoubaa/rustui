@@ -718,7 +718,9 @@ where
                         .border_color(cx.theme().border)
                         .child(
                             Input::new(&input)
-                                .when(self.right_to_left, |this| this.flex_row_reverse().text_right())
+                                .when(self.right_to_left, |this| {
+                                    this.flex_row_reverse().text_right()
+                                })
                                 .with_size(self.options.size)
                                 .prefix(
                                     Icon::new(IconName::Search)

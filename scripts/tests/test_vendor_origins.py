@@ -43,3 +43,5 @@ class VendorOriginTests(unittest.TestCase):
                 self.assertIn("vendored catalog hash mismatch", errors)
                 self.assertTrue(any(e.startswith("file src/lib.rs:") for e in errors))
                 self.assertTrue(any(e.startswith("catalog entry src/lib.rs") for e in errors))
+                with self.assertRaisesRegex(ValueError, "invalid Cargo VCS metadata omission"):
+                    audit.check_package(dict(pin, cargo_vcs_omissions="src/lib.rs"), [], root)

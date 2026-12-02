@@ -157,7 +157,9 @@ impl CalendarView {
 
 // RTL grids retain row order but place each row's first value on the right.
 fn calendar_grid_order(values: Vec<i32>, columns: usize, rtl: bool) -> Vec<Option<i32>> {
-    if !rtl { return values.into_iter().map(Some).collect(); }
+    if !rtl {
+        return values.into_iter().map(Some).collect();
+    }
     let mut ordered = Vec::new();
     for row in values.chunks(columns) {
         ordered.extend(std::iter::repeat_n(None, columns - row.len()));
@@ -231,10 +233,14 @@ impl CalendarState {
         self.disabled_matcher.as_deref()
     }
     /// Whether calendar columns run right to left.
-    pub fn right_to_left(&self) -> bool { self.right_to_left }
+    pub fn right_to_left(&self) -> bool {
+        self.right_to_left
+    }
 
     /// Set the direction used by all calendar views.
-    pub fn set_right_to_left(&mut self, value: bool) { self.right_to_left = value; }
+    pub fn set_right_to_left(&mut self, value: bool) {
+        self.right_to_left = value;
+    }
 
     /// Current uncommitted keyboard navigation target, if any.
     pub fn keyboard_cursor(&self) -> Option<NaiveDate> {
@@ -692,34 +698,47 @@ impl RenderOnce for Calendar {
             .update(cx, |s, cx| s.set_number_of_months(count, window, cx));
         let view = self.state.read(cx).view();
         let rtl = self.state.read(cx).right_to_left();
-        let mut header = h_flex().when(rtl, |row| row.flex_row_reverse()).when(count > 1, |row| row.relative()).items_center().justify_between().child({
-            let st = CalendarItemState::new(CalendarItemKind::Previous).disabled(
-                view.is_month()
-                    || (view.is_year() && !self.state.read(cx).has_prev_year_page())
-                    || (view.is_day()
-                        && self.state.read(cx).current_year == NaiveDate::MIN.year()
-                        && self.state.read(cx).current_month == 1),
-            );
-            let mut item =
-                CalendarItem::new("calendar-prev", st).with_label((self.label)(st.kind(), 0));
-            if !st.is_disabled() {
-                let entity = self.state.clone();
-                item = item.on_click(move |_, _window, cx| {
-                    entity.update(cx, |s, cx| {
-                        if s.view().is_day() {
-                            s.prev_month();
-                        } else {
-                            s.prev_year_page();
-                        }
-                        cx.notify();
-                    })
-                });
-            }
-            let item = (self.item)(item, st, window, cx);
-            if count > 1 {
-                div().absolute().top_0().when(rtl, |el| el.right_0()).when(!rtl, |el| el.left_0()).child(item).into_any_element()
-            } else { item }
-        });
+        let mut header = h_flex()
+            .when(rtl, |row| row.flex_row_reverse())
+            .when(count > 1, |row| row.relative())
+            .items_center()
+            .justify_between()
+            .child({
+                let st = CalendarItemState::new(CalendarItemKind::Previous).disabled(
+                    view.is_month()
+                        || (view.is_year() && !self.state.read(cx).has_prev_year_page())
+                        || (view.is_day()
+                            && self.state.read(cx).current_year == NaiveDate::MIN.year()
+                            && self.state.read(cx).current_month == 1),
+                );
+                let mut item =
+                    CalendarItem::new("calendar-prev", st).with_label((self.label)(st.kind(), 0));
+                if !st.is_disabled() {
+                    let entity = self.state.clone();
+                    item = item.on_click(move |_, _window, cx| {
+                        entity.update(cx, |s, cx| {
+                            if s.view().is_day() {
+                                s.prev_month();
+                            } else {
+                                s.prev_year_page();
+                            }
+                            cx.notify();
+                        })
+                    });
+                }
+                let item = (self.item)(item, st, window, cx);
+                if count > 1 {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .when(rtl, |el| el.right_0())
+                        .when(!rtl, |el| el.left_0())
+                        .child(item)
+                        .into_any_element()
+                } else {
+                    item
+                }
+            });
         if count == 1 {
             let (month, year) = {
                 let s = self.state.read(cx);
@@ -793,12 +812,22 @@ impl RenderOnce for Calendar {
             }
             let item = (self.item)(item, st, window, cx);
             if count > 1 {
-                div().absolute().top_0().when(rtl, |el| el.left_0()).when(!rtl, |el| el.right_0()).child(item).into_any_element()
-            } else { item }
+                div()
+                    .absolute()
+                    .top_0()
+                    .when(rtl, |el| el.left_0())
+                    .when(!rtl, |el| el.right_0())
+                    .child(item)
+                    .into_any_element()
+            } else {
+                item
+            }
         });
 
         let mut body = match picker_grid_layout(view) {
-            None => h_flex().when(rtl, |row| row.flex_row_reverse()).justify_around(),
+            None => h_flex()
+                .when(rtl, |row| row.flex_row_reverse())
+                .justify_around(),
             Some((columns, horizontal_gap)) => {
                 div().grid().grid_cols(columns).gap_x(px(horizontal_gap))
             }
@@ -842,7 +871,10 @@ impl RenderOnce for Calendar {
                             let disabled =
                                 s.disabled_matcher_ref().is_some_and(|x| x.matched(&date));
                             CalendarItemState::new(CalendarItemKind::Day)
-                                .active(s.keyboard_cursor().map_or_else(|| s.date().is_active(&date), |cursor| cursor == date))
+                                .active(s.keyboard_cursor().map_or_else(
+                                    || s.date().is_active(&date),
+                                    |cursor| cursor == date,
+                                ))
                                 .in_range(s.date().is_in_range(&date))
                                 .muted(date.month() != m || disabled)
                                 .disabled(disabled)
@@ -869,7 +901,10 @@ impl RenderOnce for Calendar {
         } else if view.is_month() {
             let current = self.state.read(cx).current_month();
             for month in calendar_grid_order((1..=12).collect(), 3, rtl) {
-                let Some(month) = month else { body = body.child(div()); continue; };
+                let Some(month) = month else {
+                    body = body.child(div());
+                    continue;
+                };
                 let month = month as u8;
                 let st = CalendarItemState::new(CalendarItemKind::Month).active(month == current);
                 let entity = self.state.clone();
@@ -887,7 +922,10 @@ impl RenderOnce for Calendar {
             let current = self.state.read(cx).current_year();
             let years = self.state.read(cx).years_on_page().to_vec();
             for year in calendar_grid_order(years, 5, rtl) {
-                let Some(year) = year else { body = body.child(div()); continue; };
+                let Some(year) = year else {
+                    body = body.child(div());
+                    continue;
+                };
                 let st = CalendarItemState::new(CalendarItemKind::Year).active(year == current);
                 let entity = self.state.clone();
                 let item = CalendarItem::new(format!("calendar-year-{year}"), st)

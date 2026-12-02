@@ -30,7 +30,11 @@ def digest(data):
 def approved_patches():
     """Return the reviewed streams in release order, partitioned by vendor root."""
     kit = load_stack()
-    items = []
+    # These two pre-existing normalized manifests were already bound by the
+    # Kit catalog. Replay their upstream-to-vendor diff for the origin audit.
+    origin = ROOT / "patches/approved/v060-kit/release-kit-vendor-manifest-origin.json"
+    proof = json.loads(origin.read_bytes())
+    items = [(origin.parent / proof["patch"], proof["patch_sha256"], proof["files"])]
     for name in kit["preexisting_patches"]:
         path = ROOT / "patches/approved" / name
         manifest = json.loads(path.with_suffix(".json").read_bytes())
@@ -156,6 +160,15 @@ def check_package(pin, patches, cache):
                     expected.pop(key, None)
                 else:
                     expected[key] = actual
+        omissions = pin.get("cargo_vcs_omissions", "-")
+        if omissions != "-":
+            for key in omissions.split(";"):
+                if (Path(key).name not in {".gitignore", ".gitattributes"}
+                        or key not in expected or any(key in images for _, images in patches)
+                        or key in catalog["files"]):
+                    raise ValueError(f"invalid Cargo VCS metadata omission: {key}")
+                del expected[key]
+                del possible[key]
         files = file_tree(ROOT / directory)
         del files[".cargo-checksum.json"]
         for key in sorted(files.keys() | expected.keys()):

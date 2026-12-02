@@ -72,10 +72,7 @@ pub(crate) fn present_scope(window: WindowId) -> OrderScope {
     let next = crate::fast_immediate_enabled().then(|| {
         let s = order(window, 0);
         let s = s.lock().unwrap();
-        (
-            window,
-            s.painted,
-        )
+        (window, s.painted)
     });
     OrderScope(ORDER_FRAME.with(|f| f.replace(next)))
 }

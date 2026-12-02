@@ -508,10 +508,16 @@ impl Element for ResizePanelGroupElement {
                             let bounds = state.panels[ix].bounds;
                             match axis {
                                 Axis::Horizontal => state.resize_panel_at_handle(
-                                    ix, e.position.x - bounds.left(), window, cx,
+                                    ix,
+                                    e.position.x - bounds.left(),
+                                    window,
+                                    cx,
                                 ),
                                 Axis::Vertical => state.resize_panel_at_handle(
-                                    ix, e.position.y - bounds.top(), window, cx,
+                                    ix,
+                                    e.position.y - bounds.top(),
+                                    window,
+                                    cx,
                                 ),
                             }
                         }

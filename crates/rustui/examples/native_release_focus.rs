@@ -15,6 +15,14 @@ impl Render for Field {
     }
 }
 
+struct MainWindow;
+
+impl Render for MainWindow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 fn main() {
     let kind = match std::env::args().nth(1).as_deref() {
         Some("window") => WindowKind::Normal,
@@ -24,6 +32,12 @@ fn main() {
     gpui_platform::application().run(move |cx| {
         gpui_component::init(cx);
         cx.activate(true);
+        // A floating panel normally takes focus from an application's main
+        // window. Give AppKit that same activation context in the probe.
+        if matches!(kind, WindowKind::Floating) {
+            cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| MainWindow))
+                .expect("open primary window for the floating panel");
+        }
         cx.open_window(
             WindowOptions {
                 kind,
@@ -32,8 +46,11 @@ fn main() {
             |window, cx| {
                 let state = cx.new(|cx| InputState::new(window, cx));
                 let handle = state.read(cx).focus_handle(cx);
-                window.focus(&handle, cx);
-                window.activate_window();
+                window.on_next_frame(move |window, cx| {
+                    cx.activate(true);
+                    window.activate_window();
+                    window.focus(&handle, cx);
+                });
                 let field = cx.new(|_| Field(state));
                 cx.new(|cx| gpui_component::Root::new(field, window, cx))
             },

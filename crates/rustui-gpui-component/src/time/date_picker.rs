@@ -473,33 +473,57 @@ impl DatePickerState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.open || !self.focus_handle.is_focused(window)
-            || event.prefer_character_input || event.keystroke.is_ime_in_progress()
+        if !self.open
+            || !self.focus_handle.is_focused(window)
+            || event.prefer_character_input
+            || event.keystroke.is_ime_in_progress()
             || event.keystroke.modifiers.modified()
             || !self.calendar.read(cx).view().is_day()
         {
             return;
         }
-        let current = self.calendar.read(cx).keyboard_cursor()
+        let current = self
+            .calendar
+            .read(cx)
+            .keyboard_cursor()
             .or_else(|| self.date.start())
             .unwrap_or_else(|| self.calendar.read(cx).today());
         let delta = match event.keystroke.key.as_str() {
-            "left" => if self.calendar.read(cx).right_to_left() { 1 } else { -1 },
-            "right" => if self.calendar.read(cx).right_to_left() { -1 } else { 1 },
+            "left" => {
+                if self.calendar.read(cx).right_to_left() {
+                    1
+                } else {
+                    -1
+                }
+            }
+            "right" => {
+                if self.calendar.read(cx).right_to_left() {
+                    -1
+                } else {
+                    1
+                }
+            }
             "up" => -7,
             "down" => 7,
             _ => return,
         };
         if let Some(next) = current.checked_add_signed(chrono::Duration::days(delta)) {
-            self.calendar.update(cx, |calendar, cx| calendar.set_keyboard_cursor(Some(next), cx));
+            self.calendar.update(cx, |calendar, cx| {
+                calendar.set_keyboard_cursor(Some(next), cx)
+            });
         }
         cx.stop_propagation();
     }
 
     fn on_calendar_confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open && self.focus_handle.is_focused(window) && self.calendar.read(cx).view().is_day() {
+        if self.open
+            && self.focus_handle.is_focused(window)
+            && self.calendar.read(cx).view().is_day()
+        {
             if let Some(date) = self.calendar.read(cx).keyboard_cursor() {
-                self.calendar.update(cx, |calendar, cx| { calendar.activate_date(date, cx); });
+                self.calendar.update(cx, |calendar, cx| {
+                    calendar.activate_date(date, cx);
+                });
                 cx.stop_propagation();
             }
         }
@@ -753,7 +777,9 @@ impl DatePicker {
 impl RenderOnce for DatePicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         self.state.update(cx, |state, cx| {
-            state.calendar.update(cx, |calendar, _| calendar.set_right_to_left(self.right_to_left));
+            state.calendar.update(cx, |calendar, _| {
+                calendar.set_right_to_left(self.right_to_left)
+            });
             state.sync_children(window, cx);
         });
         let month_count = self.number_of_months.max(1) as f32;
@@ -767,17 +793,22 @@ impl RenderOnce for DatePicker {
             .clone()
             .unwrap_or_else(|| t!("DatePicker.placeholder").into());
         let display_title = if state.date.is_some() {
-            self.display_value.clone().or_else(|| state.date_time().format(&state.display_format()))
+            self.display_value
+                .clone()
+                .or_else(|| state.date_time().format(&state.display_format()))
         } else {
             None
-        }.unwrap_or(placeholder.clone());
+        }
+        .unwrap_or(placeholder.clone());
 
         let (bg, fg) = input_style(self.disabled, cx);
 
         let picker_state = self.state.clone();
 
         BaseDatePicker::new(self.id, &state.focus_handle)
-            .when_some(self.accessibility_label, |this, label| this.aria_label(label))
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
             .open(state.open)
             .when(state.date.is_some(), |this| {
                 this.aria_value(display_title.clone())
@@ -871,74 +902,86 @@ impl RenderOnce for DatePicker {
             )
             .when(state.open, |this| {
                 this.child(
-                    deferred(crate::popover::dropdown_popup(
-                        ("date-picker-popup", self.state.entity_id()),
-                        state.bounds,
-                        div()
-                            .occlude()
-                            .p_3()
-                            .popover_style(cx)
-                            .on_mouse_up_out(
-                                MouseButton::Left,
-                                window.listener_for(&self.state, |view, _, window, cx| {
-                                    view.on_escape(&Cancel, window, cx);
-                                }),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_3()
-                                    .h_full()
-                                    .items_start()
-                                    .when_some(self.presets.clone(), |this, presets| {
-                                        this.child(v_flex().my_1().gap_2().justify_end().children(
-                                            presets.into_iter().enumerate().map(|(i, preset)| {
-                                                Button::new(("preset", i))
-                                                    .small()
-                                                    .ghost()
-                                                    .tab_stop(false)
-                                                    .label(preset.label.clone())
-                                                    .on_click(window.listener_for(
-                                                        &self.state,
-                                                        move |this, _, window, cx| {
-                                                            this.select_preset(&preset, window, cx);
+                    deferred(
+                        crate::popover::dropdown_popup(
+                            ("date-picker-popup", self.state.entity_id()),
+                            state.bounds,
+                            div()
+                                .occlude()
+                                .p_3()
+                                .popover_style(cx)
+                                .on_mouse_up_out(
+                                    MouseButton::Left,
+                                    window.listener_for(&self.state, |view, _, window, cx| {
+                                        view.on_escape(&Cancel, window, cx);
+                                    }),
+                                )
+                                .child(
+                                    h_flex()
+                                        .gap_3()
+                                        .h_full()
+                                        .items_start()
+                                        .when_some(self.presets.clone(), |this, presets| {
+                                            this.child(
+                                                v_flex().my_1().gap_2().justify_end().children(
+                                                    presets.into_iter().enumerate().map(
+                                                        |(i, preset)| {
+                                                            Button::new(("preset", i))
+                                                                .small()
+                                                                .ghost()
+                                                                .tab_stop(false)
+                                                                .label(preset.label.clone())
+                                                                .on_click(window.listener_for(
+                                                                    &self.state,
+                                                                    move |this, _, window, cx| {
+                                                                        this.select_preset(
+                                                                            &preset, window, cx,
+                                                                        );
+                                                                    },
+                                                                ))
                                                         },
-                                                    ))
-                                            }),
-                                        ))
-                                    })
-                                    .child(
-                                        v_flex()
-                                            .child(
-                                                Calendar::new(&state.calendar)
-                                                    .number_of_months(self.number_of_months)
-                                                    .first_day_of_week(state.first_day_of_week)
-                                                    .border_0()
-                                                    .rounded_none()
-                                                    .p_0()
-                                                    .map(|this| match self.size {
-                                                        Size::Small => {
-                                                            this.w(px(196.) * month_count)
-                                                        }
-                                                        Size::Large => {
-                                                            this.w(px(280.) * month_count)
-                                                        }
-                                                        _ => this.w(px(224.) * month_count),
-                                                    })
-                                                    .with_size(self.size),
+                                                    ),
+                                                ),
                                             )
-                                            .when_some(state.edited_time_precision(), |this, _| {
-                                                this.child(Self::render_time_field(
-                                                    self.size, state, cx,
-                                                ))
-                                            }),
-                                    ),
-                            ),
-                        cx,
-                    ).align(if self.right_to_left {
-                        gpui_base::Align::End
-                    } else {
-                        gpui_base::Align::Start
-                    }))
+                                        })
+                                        .child(
+                                            v_flex()
+                                                .child(
+                                                    Calendar::new(&state.calendar)
+                                                        .number_of_months(self.number_of_months)
+                                                        .first_day_of_week(state.first_day_of_week)
+                                                        .border_0()
+                                                        .rounded_none()
+                                                        .p_0()
+                                                        .map(|this| match self.size {
+                                                            Size::Small => {
+                                                                this.w(px(196.) * month_count)
+                                                            }
+                                                            Size::Large => {
+                                                                this.w(px(280.) * month_count)
+                                                            }
+                                                            _ => this.w(px(224.) * month_count),
+                                                        })
+                                                        .with_size(self.size),
+                                                )
+                                                .when_some(
+                                                    state.edited_time_precision(),
+                                                    |this, _| {
+                                                        this.child(Self::render_time_field(
+                                                            self.size, state, cx,
+                                                        ))
+                                                    },
+                                                ),
+                                        ),
+                                ),
+                            cx,
+                        )
+                        .align(if self.right_to_left {
+                            gpui_base::Align::End
+                        } else {
+                            gpui_base::Align::Start
+                        }),
+                    )
                     .with_priority(gpui_base::POPUP_PRIORITY),
                 )
             })

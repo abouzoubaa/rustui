@@ -105,7 +105,9 @@ pub enum UserTabbingPreference {
 unsafe fn build_classes() {
     unsafe {
         WINDOW_CLASS = build_window_class(c"GPUIWindow", class!(NSWindow));
+        accesskit_macos::add_focus_forwarder_to_window_class("GPUIWindow");
         PANEL_CLASS = build_window_class(c"GPUIPanel", class!(NSPanel));
+        accesskit_macos::add_focus_forwarder_to_window_class("GPUIPanel");
         VIEW_CLASS = {
             let mut decl = ClassBuilder::new(c"GPUIView", class!(NSView)).unwrap();
             decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);

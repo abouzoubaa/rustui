@@ -26,7 +26,7 @@ use crate::metal_renderer::{InstanceBufferPool, MetalRenderer};
 
 const TILE: u32 = 512;
 
-#[path = "../../../../gpui/src/fast/rounded_clip_fixtures.rs"]
+#[path = "fixtures/rounded_clip.rs"]
 mod rounded_clip_tests;
 
 #[gpui::test]
@@ -966,5 +966,5 @@ impl Harness {
     }
 }
 
-#[path = "../../../../gpui_linux/src/fast/composition/occluders.rs"]
+#[path = "fixtures/occluders.rs"]
 mod x11_occluder_tests;

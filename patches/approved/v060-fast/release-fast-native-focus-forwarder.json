@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "patch": "release-fast-native-focus-forwarder.patch",
+  "patch_sha256": "8c27f6021760fbc98e010d4369ff7b9d7085735bdea2edd9c454ec2228387c43",
+  "files": {
+    "crates/rustui-gpui-fast-macos/.cargo-checksum.json": {
+      "pre_sha256": "58e9fad0dcee02a554758b97f64c8a927565cd614ac1ffdb9a9842a745d7641a",
+      "post_sha256": "29d5a4ed66feefb15f019a784836104100a767e58c73cbaff273b20af2b5c517"
+    },
+    "crates/rustui-gpui-fast-macos/src/window.rs": {
+      "pre_sha256": "67b6621716ee879432baeb74a718c1c1a23942e5faf410c8a5ef5591a8c6a641",
+      "post_sha256": "fa418666d452b9becaab8508c20dec9dd81284d3acd95fd8cbba3cd19da1650f"
+    },
+    "vendor/gpui-fast-macos-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "58e9fad0dcee02a554758b97f64c8a927565cd614ac1ffdb9a9842a745d7641a",
+      "post_sha256": "29d5a4ed66feefb15f019a784836104100a767e58c73cbaff273b20af2b5c517"
+    },
+    "vendor/gpui-fast-macos-0.1.14/src/window.rs": {
+      "pre_sha256": "67b6621716ee879432baeb74a718c1c1a23942e5faf410c8a5ef5591a8c6a641",
+      "post_sha256": "fa418666d452b9becaab8508c20dec9dd81284d3acd95fd8cbba3cd19da1650f"
+    }
+  }
+}

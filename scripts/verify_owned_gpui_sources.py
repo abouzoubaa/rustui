@@ -98,6 +98,24 @@ def compare_trees(
     return mismatches, file_count
 
 
+def overlay_images(root, owned, fast_stack):
+    from check_fast_patch_stack import load_manifests
+
+    images = {}
+    for relative, origin in OWNED_SOURCE_OVERLAYS.get(owned, {}).items():
+        target = f"{owned}/{relative}"
+        original = root / origin
+        value = json.loads(original.read_bytes())["files"][target]["post_sha256"]
+        if fast_stack:
+            # load_manifests authenticates each patch and every chain edge.
+            entries, final = load_manifests(fast_stack)
+            if not any(path.resolve() == original.resolve() for path, _, _ in entries):
+                raise ValueError(f"missing approved mirror overlay: {origin}")
+            value = final[target]
+        images[relative] = value
+    return images
+
+
 def verify_repository(root: Path, fast_stack: Path | None = None) -> list[str]:
     errors: list[str] = []
     if (root / "patches/approved/fast/owned-fast-sources.json").exists():
@@ -113,12 +131,7 @@ def verify_repository(root: Path, fast_stack: Path | None = None) -> list[str]:
             owned,
             vendor,
             OWNED_ONLY_IGNORED_PATHS.get(owned_relative),
-            {
-                path: json.loads((root / manifest).read_text())["files"][
-                    f"{owned_relative}/{path}"
-                ]["post_sha256"]
-                for path, manifest in OWNED_SOURCE_OVERLAYS.get(owned_relative, {}).items()
-            },
+            overlay_images(root, owned_relative, fast_stack),
         )
         if mismatches:
             preview = ", ".join(mismatches[:12])

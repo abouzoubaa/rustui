@@ -551,7 +551,12 @@ impl Styled for Tree {
 
 impl RenderOnce for Tree {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let disabled = self.state.read(cx).entries.iter().all(TreeEntry::is_disabled);
+        let disabled = self
+            .state
+            .read(cx)
+            .entries
+            .iter()
+            .all(TreeEntry::is_disabled);
         let focus_handle = self.state.read(cx).focus_handle.clone();
         if disabled && focus_handle.contains_focused(window, cx) {
             window.focus_next(cx);
@@ -566,7 +571,9 @@ impl RenderOnce for Tree {
             .id(self.id)
             .test_support()
             .role(gpui::Role::Tree)
-            .when_some(self.accessibility_label, |tree, label| tree.aria_label(label))
+            .when_some(self.accessibility_label, |tree, label| {
+                tree.aria_label(label)
+            })
             .key_context(CONTEXT)
             .track_focus(&focus_handle)
             .on_action(window.listener_for(&self.state, TreeState::on_action_confirm))

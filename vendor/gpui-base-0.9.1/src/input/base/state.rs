@@ -2122,7 +2122,8 @@ impl<M: InputModeKind> InputBaseState<M> {
                 let opens = rules.opens_indent(line_before.trim_end());
                 let closes = !opens
                     && (!cheap_first || current_indent.ends_with([' ', '\t']))
-                    && rules.closes_indent(&self.text.slice(offset..next_line_start_pos).to_string());
+                    && rules
+                        .closes_indent(&self.text.slice(offset..next_line_start_pos).to_string());
                 if (opens || closes)
                     && (!cheap_first
                         || M::editing_syntax_context(self, offset)

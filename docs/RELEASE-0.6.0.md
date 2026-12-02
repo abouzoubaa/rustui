@@ -1,6 +1,6 @@
 # RustUI 0.6.0 release preparation
 
-**Release blocked before packaging and tagging.** The clean candidate failed the vendor-origin audit, the Lab dependency boundary, native accessibility focus and the workspace-wide formatter. The table below distinguishes the checks that passed.
+**Release verification on PR #217.** The first clean candidate exposed four failures. The repair and the original measurements are recorded separately below.
 
 ## V060-R consolidated repair
 
@@ -9,6 +9,12 @@ Source CI on `63e2ed994` **failed** with Clippy `bool_comparison` at `tracked_di
 The crates.io index checksum for cosmic-text 0.19.0 is `be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73`. The downloaded official archive matched it. Applying the exact approved patch in a temporary directory produced a byte match for all 113 files including both changes to `src/shape.rs`. The current catalog maps all 113 pristine files to their official digests. The approved manifest records the old and new catalog hashes and their origin.
 
 The [full vendor inventory](../scripts/data/v060-vendor-catalogs.tsv) and [check inventory](../scripts/historical/README.md) document the wider comparison. Of 968 checksum-authenticated archives, 632 matched after patch replay and 336 had differences. For 311 the file differences are confined to Git ignore/attributes metadata. Other findings include 19 missing package lockfiles, two missing original manifests, two added Cargo cache markers, and two Kit manifests with an extra optional dependency flag recorded by the separate approved Kit source check. Two inactive `cc` versions (1.11.1 and 1.11.2) are each missing four Rust source files under `src/target`; repository ignore rules match those paths. Both native product graphs resolve `cc` 1.8.0. The audit retains the failures for disposition.
+
+### Vendor restoration and native focus repair
+
+The pinned Cargo vendoring command independently omitted 334 Git metadata paths. The inventory records each package and relative path. The verifier permits these two metadata filenames only when the path exists in the authenticated archive, has no patch and is absent from both the vendored files and catalog. It checks every other file against its archive and approved changes. Nineteen package lockfiles, eight C compiler target descriptions and two original manifests were restored from their authenticated archives. Two checkout-only Cargo cache markers and their catalog entries were removed. The Kit manifest normalization already recorded in the approved catalog now has a reversible upstream-to-vendor proof. All 968 packages passed the origin audit after restoration.
+
+The Lab's exact optional metrics crate is required by the diagnostic counter feature. The verifier checks its declaration and resolves four shipping configurations as well as the counter-enabled Lab. Both the normal window and floating panel now forward the native accessibility focus query to the content view. The test opens the panel over a main window and focuses its input after mounting. The external observer reported `AXTextField | RustUI release focus` for each. The formatter also detected stale integration-test paths in the owned Kit manifest. Its test target now uses the shipped crate’s integration entry point, including all nine modules.
 
 ### Clean candidate release checks
 

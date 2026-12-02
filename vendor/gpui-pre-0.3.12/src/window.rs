@@ -2896,7 +2896,8 @@ impl Window {
 
     /// Repositions this window as a native anchored popup.
     pub fn set_anchored_popup_anchor_rect(&mut self, anchor_rect: Bounds<Pixels>) -> bool {
-        self.platform_window.set_anchored_popup_anchor_rect(anchor_rect)
+        self.platform_window
+            .set_anchored_popup_anchor_rect(anchor_rect)
     }
 
     /// Return the `WindowBounds` excluding insets (Wayland and X11)

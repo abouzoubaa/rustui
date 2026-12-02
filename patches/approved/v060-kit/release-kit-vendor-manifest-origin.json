@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "patch": "release-kit-vendor-manifest-origin.patch",
+  "patch_sha256": "84ac562eecd99d3c71a59f799aa7fd7c9dd68220f0657e757360591348828b30",
+  "files": {
+    "vendor/gpui-base-0.9.1/Cargo.toml": {
+      "pre_sha256": "5d8806412859c3eb5123dddc8384c06592d1faeb08575fb5e69e6b778ddd7ce3",
+      "post_sha256": "7b05f7f2571a91578775d622167cf91ca42d01acdf2cd14546c9f96a5e0b9351"
+    },
+    "vendor/gpui-kit-assets-0.9.1/Cargo.toml": {
+      "pre_sha256": "b56ddc43e1468dcef2ca38fdc7a3741374a91f09ae75c770c1982252a39d97e0",
+      "post_sha256": "6ef20f722364dcaee70813c933a4e0e676659773613c8d8d8e3fae06f677b8f6"
+    }
+  }
+}
