@@ -1,5 +1,11 @@
 # RustUI roadmap after 0.1.0
 
+## Current priority
+
+**Stage P is closed with v0.6.0.** The [release report](RELEASE-0.6.0.md) records the adopted defaults and the checks that remain with the owner.
+
+**Stage R preparation is next.** Build the upstream-to-spec pipeline first. Then proceed in order through R-DOC (the shared document model), R-SYNTAX (revision-aware parsing and highlighting), and R-RENDER (frame buffer reuse). The [Stage R backlog](stage-r/R-BACKLOG.md) gives the scope and acceptance criteria for each ticket.
+
 ## Stages and releases
 
 - A — finish Phase 1 (items 10, 11a stash review, 11b native popups assessment) → 0.2.0
