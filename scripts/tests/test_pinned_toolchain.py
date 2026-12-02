@@ -101,6 +101,7 @@ class PinnedToolchainTests(unittest.TestCase):
                 "/// " + line + "\n" for line in probe.splitlines()) + "/// ```\npub struct Probe;\n")
             env = dict(os.environ, PATH=f"{poison}:{os.environ['PATH']}",
                        RUSTC=str(poison/"rustc"), RUSTDOC=str(poison/"rustdoc"), CARGO=str(poison/"cargo"))
+            env.setdefault("CARGO_TARGET_DIR", str(Path.home() / ".cache" / "rustui-target"))
             result = subprocess.run(
                 [str(ROOT / "scripts/with-pinned-toolchain"), "cargo", "test", "--doc", "--offline"],
                 env=env, cwd=root, text=True, capture_output=True)

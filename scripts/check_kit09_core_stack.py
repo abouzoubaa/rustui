@@ -202,10 +202,10 @@ def compile_core_macos_candidate(
     )
     if result.returncode:
         raise FixtureError(
-            f"core/macOS compile gate failed ({' '.join(command[3:])}):\n"
+            f"core/macOS compile gate failed ({' '.join(command[1:])}):\n"
             + result.stdout + result.stderr
         )
-    print(f"compile gate: {' '.join(command[3:])}: passed")
+    print(f"compile gate: {' '.join(command[1:])}: passed")
     if prove_core:
         for test_name in (
             "inert_scope_skips_tab_and_rejects_direct_focus",

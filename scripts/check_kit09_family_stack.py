@@ -407,11 +407,11 @@ def compile_candidate_workspace(
     )
     if result.returncode:
         raise FixtureError(
-            f"compile gate failed ({' '.join(command[3:])}):\n"
+            f"compile gate failed ({' '.join(command[1:])}):\n"
             + result.stdout
             + result.stderr
         )
-    print(f"compile gate: {' '.join(command[3:])}: passed")
+    print(f"compile gate: {' '.join(command[1:])}: passed")
     proofs: list[tuple[str, str, str, str | None]] = []
     if proof_all:
         proofs.extend(
