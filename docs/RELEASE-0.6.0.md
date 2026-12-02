@@ -1,6 +1,32 @@
 # RustUI 0.6.0 release preparation
 
-**Status: draft.** The approved release catalog separates product code from the integration recorders. **P3b passed** on the frozen approved-only build. The owner controls release authorization.
+**Release stopped before tagging.** PR #215 merged into main. The native smoke command failed during compiler selection, before running any story tests. P3b passed on the approved-only build.
+
+## Main merge release evidence
+
+**CI-equivalent local run; self-hosted runner not registered.** On 2026-12-02 the local Mac ran the smoke recipe from the [workflow at the merge commit](https://github.com/abouzoubaa/rustui/blob/e22a45122e9a78f18627f445f5079e48a157f3c1/.github/workflows/ci.yml). The selected revision was `e22a45122e9a78f18627f445f5079e48a157f3c1`, the two-parent merge of [PR #215](https://github.com/abouzoubaa/rustui/pull/215). The workflow used its default build inputs. The [PR source job](https://github.com/abouzoubaa/rustui/actions/runs/46794483432) passed. The [main push job](https://github.com/abouzoubaa/rustui/actions/runs/46798395708) was queued at the local stop.
+
+| Job step | Command | Exit | Output |
+| --- | --- | ---: | --- |
+| Fresh checkout | `git clone --no-checkout --reference-if-able "$REFERENCE" https://github.com/abouzoubaa/rustui.git "$CHECKOUT"` | 0 | Cloned from origin. Git declined the optional object reference because it was a linked checkout. |
+| Select merge | `git checkout --detach e22a45122e9a78f18627f445f5079e48a157f3c1` | 0 | `HEAD is now at e22a45122 Merge pull request #215 from abouzoubaa/codex/v060-release` |
+| Verify trusted checkout | `./scripts/verify-ci-checkout.sh e22a45122e9a78f18627f445f5079e48a157f3c1` | 0 | No output. HEAD matched and the checkout was clean. |
+| Render every registered Playground story | `rustup run 1.100.1 cargo test -p rustui-playground --lib every_registered_story_mounts_draws_and_exposes_its_title --locked --offline` | **101** | Cargo rejected the compiler before executing tests. |
+| Smoke the packaged Playground | `scripts/smoke-playground.sh` | — | Unrun after the story step failed. |
+| macOS build job | `./scripts/verify-ci-checkout.sh "$EXPECTED_SHA"`, then `./scripts/verify-release.sh macos` | — | Job unrun under the owner's stop rule. |
+
+Here `REFERENCE` denotes the release worktree and `CHECKOUT` a fresh temporary directory. The trusted-checkout step had `EXPECTED_SHA` set to the merge revision. The exact story-step diagnostic was:
+
+```text
+error: rustc 1.97.1 is not supported by the following packages:
+  rustui@0.6.0 requires rustc 1.98.0
+  rustui-core@0.6.0 requires rustc 1.98.0
+  rustui-i18n@0.6.0 requires rustc 1.98.0
+  rustui-macros@0.6.0 requires rustc 1.98.0
+  rustui-playground@0.6.0 requires rustc 1.98.0
+```
+
+A read-only version check after the failure showed Cargo 1.100.1 and an unset `RUSTC`. In the environment inherited by Cargo, `rustup run 1.100.1 sh -c 'command -v rustc && rustc --version'` resolved `/opt/homebrew/bin/rustc` and printed `rustc 1.97.1 (8bab26f4f 2026-07-14) (Homebrew)`. The gate stopped before either external-consumer release check, tagging or publication.
 
 ## Configuration
 
