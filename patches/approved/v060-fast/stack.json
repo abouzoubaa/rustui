@@ -57,6 +57,13 @@
     "gpui-fast-standalone-present-order-v1-fast.json",
     "gpui-fast-p2-refresh-slot-v1-fast.json",
     "release-fast-observer-separation.json",
-    "release-fast-remove-unused-trace-hooks.json"
+    "release-fast-remove-unused-trace-hooks.json",
+    "release-fast-native-focus-forwarder.json",
+    "../v060-kit/release-kit-workspace-format.json",
+    "release-fast-workspace-format.json",
+    "../v060-kit/release-kit-integration-target-wiring.json"
+  ],
+  "owned_manifest_wiring": [
+    "../v060-kit/release-kit-integration-target-wiring.json"
   ]
 }

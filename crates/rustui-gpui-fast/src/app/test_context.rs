@@ -693,18 +693,19 @@ impl TestAppContext {
     #[doc(hidden)]
     pub fn p3_budget_start(&self, window: AnyWindowHandle, period: std::time::Duration) {
         crate::fast::change_present::p3_start(window.window_id(), period);
-        self.test_platform.set_active_window(Some(self.test_window(window)));
-
+        self.test_platform
+            .set_active_window(Some(self.test_window(window)));
     }
 
     /// Deliver a virtual refresh through the real frame-request callback.
     #[doc(hidden)]
     pub fn p3_budget_tick(&self, window: AnyWindowHandle) {
         crate::fast::change_present::p3_tick(window.window_id());
-        self.test_window(window).simulate_frame_request(crate::RequestFrameOptions {
-            require_presentation: true,
-            ..Default::default()
-        });
+        self.test_window(window)
+            .simulate_frame_request(crate::RequestFrameOptions {
+                require_presentation: true,
+                ..Default::default()
+            });
     }
 
     pub(crate) fn test_window(&self, window: AnyWindowHandle) -> TestWindow {

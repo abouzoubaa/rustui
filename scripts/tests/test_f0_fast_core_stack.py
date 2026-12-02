@@ -40,7 +40,10 @@ def approved_fixture(fixture):
         with wired_manifests(REPO_ROOT, active_stack()) as paths:
             for path in reversed(paths):
                 apply_patch(path, "--reverse", fixture)
+    peeled_wiring = set(manifest_wiring(active_stack())) if changed_manifests else set()
     for path, _, _ in reversed(entries[approved_count:]):
+        if path in peeled_wiring:
+            continue
         apply_patch(path, "--reverse", fixture)
     if changed_manifests:
         for copy in copies:
@@ -53,7 +56,7 @@ def approved_fixture(fixture):
             if hashlib.sha256(data).hexdigest() != copy["files"]["Cargo.toml"]:
                 raise ValueError("historical fixture did not restore the approved vendor manifest")
             owned.write_bytes(data)
-        for path in manifest_wiring():
+        for path in manifest_wiring(STACK):
             apply_patch(path, "--apply", fixture)
 
 
@@ -165,8 +168,9 @@ class FastCoreStackTests(unittest.TestCase):
             fixture = Path(temporary)
             approved_fixture(fixture)
             originals = {relative: (fixture / relative).read_bytes() for relative in union}
+            from check_fast_patch_stack import STACK
             from refresh_owned_fast_sources import manifest_wiring
-            for path in reversed(manifest_wiring()):
+            for path in reversed(manifest_wiring(STACK)):
                 apply_patch(path, "--reverse", fixture)
             for manifest_path in reversed(manifests):
                 manifest = json.loads(manifest_path.read_text())
@@ -178,7 +182,7 @@ class FastCoreStackTests(unittest.TestCase):
                 apply_patch(manifest_path, "--apply", fixture)
                 for relative, hashes in manifest["files"].items():
                     self.assertEqual(hashlib.sha256((fixture / relative).read_bytes()).hexdigest(), hashes["post_sha256"])
-            for path in manifest_wiring():
+            for path in manifest_wiring(STACK):
                 apply_patch(path, "--apply", fixture)
             from check_fast_patch_stack import STACK, check
             check(fixture, STACK)

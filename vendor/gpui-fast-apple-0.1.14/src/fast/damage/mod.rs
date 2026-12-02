@@ -20,7 +20,6 @@ pub(crate) mod encode;
 
 mod diagnosis;
 
-
 mod order_probe;
 
 mod view_sizes;

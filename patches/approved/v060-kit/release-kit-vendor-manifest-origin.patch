@@ -1,0 +1,24 @@
+diff --git a/vendor/gpui-base-0.9.1/Cargo.toml b/vendor/gpui-base-0.9.1/Cargo.toml
+index af7b91174ae9b9a5d495fee6a7c7e0c04347eec0..090e0147ecd417ac6a6a1a03fb32fcc4c4ea50b8 100644
+--- a/vendor/gpui-base-0.9.1/Cargo.toml
++++ b/vendor/gpui-base-0.9.1/Cargo.toml
+@@ -97,6 +97,7 @@ version = "0.3"
+ [dependencies.gpui]
+ version = "=0.3.12"
+ package = "gpui-pre"
++optional = true
+ 
+ [dependencies.gpui-fast]
+ version = "0.1.14"
+diff --git a/vendor/gpui-kit-assets-0.9.1/Cargo.toml b/vendor/gpui-kit-assets-0.9.1/Cargo.toml
+index dcd2756a40500bbfec78ce3af01275fbe45a7381..75d7a2f71a11334225e3fdbf2044953274371cc9 100644
+--- a/vendor/gpui-kit-assets-0.9.1/Cargo.toml
++++ b/vendor/gpui-kit-assets-0.9.1/Cargo.toml
+@@ -65,6 +65,7 @@ version = "1"
+ [dependencies.gpui]
+ version = "=0.3.12"
+ package = "gpui-pre"
++optional = true
+ 
+ [dependencies.gpui-fast]
+ version = "0.1.14"

@@ -138,7 +138,11 @@ where
                     Some(menu) => {
                         if refresh_on_render {
                             menu.update(cx, |menu, cx| {
-                                menu.rebuild_preserving_selection(window, cx, |menu, window, cx| builder(menu, window, cx));
+                                menu.rebuild_preserving_selection(
+                                    window,
+                                    cx,
+                                    |menu, window, cx| builder(menu, window, cx),
+                                );
                             });
                         }
                         menu

@@ -101,45 +101,44 @@ impl RenderOnce for Tree {
             .id(self.id)
             .size_full()
             .child(
-                tree
-                    .item(move |ix, entry, entry_state, window, cx| {
-                        // Capture only the id: cloning the entry would deep-clone
-                        // its whole subtree for every visible row on every frame.
-                        let id = entry.item().id.clone();
-                        let context_menu_builder = context_menu_builder.clone();
-                        let context_menu_state = state.clone();
-                        let item = render_item(ix, entry, entry_state.is_selected(), window, cx)
-                            .disabled(entry.is_disabled())
-                            .selected(entry_state.is_selected())
-                            .secondary_selected(entry_state.is_right_clicked());
+                tree.item(move |ix, entry, entry_state, window, cx| {
+                    // Capture only the id: cloning the entry would deep-clone
+                    // its whole subtree for every visible row on every frame.
+                    let id = entry.item().id.clone();
+                    let context_menu_builder = context_menu_builder.clone();
+                    let context_menu_state = state.clone();
+                    let item = render_item(ix, entry, entry_state.is_selected(), window, cx)
+                        .disabled(entry.is_disabled())
+                        .selected(entry_state.is_selected())
+                        .secondary_selected(entry_state.is_right_clicked());
 
-                        div()
-                            .child(item)
-                            .context_menu(move |menu, window, cx| {
-                                let Some(build) = context_menu_builder.as_ref() else {
+                    div()
+                        .child(item)
+                        .context_menu(move |menu, window, cx| {
+                            let Some(build) = context_menu_builder.as_ref() else {
+                                return menu;
+                            };
+                            context_menu_state.update(cx, |state, cx| {
+                                let Some(entry) = state
+                                    .entry(ix)
+                                    .filter(|entry| entry.item().id == id)
+                                    .filter(|entry| !entry.is_disabled())
+                                    .cloned()
+                                else {
                                     return menu;
                                 };
-                                context_menu_state.update(cx, |state, cx| {
-                                    let Some(entry) = state
-                                        .entry(ix)
-                                        .filter(|entry| entry.item().id == id)
-                                        .filter(|entry| !entry.is_disabled())
-                                        .cloned()
-                                    else {
-                                        return menu;
-                                    };
-                                    build(ix, &entry, menu, window, cx)
-                                })
+                                build(ix, &entry, menu, window, cx)
                             })
-                            .into_any_element()
-                    })
-                    .list_style(StyleRefinement::default().flex_grow_1().size_full())
-                    .relative()
-                    .size_full()
-                    .map(|tree| {
-                        gpui_base::ScrollBounce::new("tree-scroll-bounce", &scroll_handle, tree)
-                            .when_some(self.scroll_bounce, |bounce, on| bounce.enabled(on))
-                    }),
+                        })
+                        .into_any_element()
+                })
+                .list_style(StyleRefinement::default().flex_grow_1().size_full())
+                .relative()
+                .size_full()
+                .map(|tree| {
+                    gpui_base::ScrollBounce::new("tree-scroll-bounce", &scroll_handle, tree)
+                        .when_some(self.scroll_bounce, |bounce, on| bounce.enabled(on))
+                }),
             )
             .refine_style(&self.style)
             .vertical_scrollbar(&scroll_handle)
@@ -191,7 +190,9 @@ mod tests {
             move |_, _| NamedTreeRoot { state }
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap();
+        let tree = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .unwrap();
         let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
         let mut rows = tree["nodes"]
             .as_object()

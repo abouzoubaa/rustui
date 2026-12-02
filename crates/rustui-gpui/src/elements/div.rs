@@ -3622,9 +3622,15 @@ impl Interactivity {
             node.set_description(description.to_string());
         }
         if let Some(readonly) = self.aria.readonly {
-            if readonly { node.set_read_only(); } else { node.clear_read_only(); }
+            if readonly {
+                node.set_read_only();
+            } else {
+                node.clear_read_only();
+            }
         }
-        if let Some(sort) = self.aria.sort { node.set_sort_direction(sort); }
+        if let Some(sort) = self.aria.sort {
+            node.set_sort_direction(sort);
+        }
         if let Some(keyshortcuts) = &self.aria.keyshortcuts {
             node.set_keyboard_shortcut(keyshortcuts.to_string());
         }
@@ -5836,5 +5842,4 @@ mod tests {
         enabled.interactivity().write_a11y_info(&mut node);
         assert!(!node.is_disabled());
     }
-
 }

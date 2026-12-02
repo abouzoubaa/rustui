@@ -68,32 +68,8 @@ path = "src/lib.rs"
 doctest = false
 
 [[test]]
-name = "base_compat"
-path = "tests/base_compat.rs"
-
-[[test]]
-name = "controlled_change_callbacks"
-path = "tests/controlled_change_callbacks.rs"
-
-[[test]]
-name = "legacy_button_compat"
-path = "tests/legacy_button_compat.rs"
-
-[[test]]
-name = "legacy_controls_compat"
-path = "tests/legacy_controls_compat.rs"
-
-[[test]]
-name = "legacy_language_config_compat"
-path = "tests/legacy_language_config_compat.rs"
-
-[[test]]
-name = "table_dump_range"
-path = "tests/table_dump_range.rs"
-
-[[test]]
-name = "theme_compat"
-path = "tests/theme_compat.rs"
+name = "integration"
+path = "tests/integration/main.rs"
 
 [dependencies.anyhow]
 version = "1"

@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "patch": "release-fast-workspace-format.patch",
+  "patch_sha256": "a438f132fa203b2fe0e2177ee40771940640190b715e5df1c1838142229c2bcf",
+  "files": {
+    "crates/rustui-gpui-fast-apple/.cargo-checksum.json": {
+      "pre_sha256": "a79465b98339c9df46b61b40713cac1c9ee1b954ab2d0ae018ab55ace783a227",
+      "post_sha256": "3df9716b432003422df537d892b2feb77fdf8aa26c84318f3025b506cf0ccb11"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/damage/mod.rs": {
+      "pre_sha256": "837604023ce47630596ca70bfc95ac6826ea917b83f1266fe6f0b7809009e032",
+      "post_sha256": "1a4f9250eec85bc488998754b955c99379cc40503c0b78f32ee239a9b36a3a76"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/damage/plan.rs": {
+      "pre_sha256": "0a812fc73ee8a89adc3c29c47e0aa95fb87bdfbe73022f99033cf0d70f6288f4",
+      "post_sha256": "71f9caf7b20a8fd1e7817da21d118545bc82e3d1090b22bb3b187e6aabb2fbb4"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/damage/shift.rs": {
+      "pre_sha256": "8fac729ddc5fbc165533ada7932bdcdf134ecca9f084dfe7ce8d59307b411b20",
+      "post_sha256": "93f6ae910e99cb548ede2a5100a6dca0fdf251cc4ece5c9896c83e610acac3b0"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/damage/verify.rs": {
+      "pre_sha256": "6b096709a85b045e16316684794f10f5d69f20fdea31c750bbde49f9cdc0679a",
+      "post_sha256": "c8896aed5c4ed9f462ef7c20bd9ef0c60a7ff309613db77d87dfcbe895732aa6"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/immediate_present.rs": {
+      "pre_sha256": "6877282e217bb260a12c4c3368236a4cf3bb751cb3c69e5eabfafb56f1efdf7f",
+      "post_sha256": "e71a87b6263a3a4d66e011877b94a72ec03bea3b9a29468578eeffeae4ff5946"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/layers/fixtures/occluders.rs": {
+      "pre_sha256": null,
+      "post_sha256": "c4cc00f9eca2c9692adf06b779e35f56ca688b4d0b1fa4316c751e6a0b001303"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/layers/fixtures/rounded_clip.rs": {
+      "pre_sha256": null,
+      "post_sha256": "40f7c2d9d3c90017308c4f264e734ef0a6fea019324eae9ba1c13bbc5421b364"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/layers/tests.rs": {
+      "pre_sha256": "19253d11c3ed809e96919d6af4e2bf6e1710ffae67ce641a9f8cccdf18f13249",
+      "post_sha256": "834cbc1102d2264265a6f5428681d7f06a512d2e3c9cd5da197b467cd99ea04e"
+    },
+    "crates/rustui-gpui-fast-apple/src/fast/present_order.rs": {
+      "pre_sha256": "26a090b6464598be2050392c6f45b3f6ea2b28b877f64311591c8db1e9edf708",
+      "post_sha256": "69a20929fd962646c2bb1ec6151cc65912c54ea3efc7fb50f5bba40ac56bc7d5"
+    },
+    "crates/rustui-gpui-fast-apple/src/gpui_apple.rs": {
+      "pre_sha256": "bff284d7d0e10f72a9687abae6f6f47a76b1ea24995d19d31f76c0c367ea45f6",
+      "post_sha256": "f0929fc38bde7f580fe03e8e641834a9079e0e56dc9fc96eab4f33aed17e8c7f"
+    },
+    "crates/rustui-gpui-fast-macos/.cargo-checksum.json": {
+      "pre_sha256": "29d5a4ed66feefb15f019a784836104100a767e58c73cbaff273b20af2b5c517",
+      "post_sha256": "b9a6064cd088b689361ef77204214bd7c73832f85a8c52a26174c6dc3e33953c"
+    },
+    "crates/rustui-gpui-fast-macos/src/display_link.rs": {
+      "pre_sha256": "c1413c2731ff6e230959048021dbfa60578b87e6ab5604ce9480289899ff6888",
+      "post_sha256": "0c6953ac27a9a15458ada2b16de09f97851140c9abfb94f086d07aa178515747"
+    },
+    "crates/rustui-gpui-fast-macos/src/fast/mod.rs": {
+      "pre_sha256": "5529b88572b366de5276ec3dddd4770c9584b2067643984d09d62ed5d13364fe",
+      "post_sha256": "25fc7ca4cb09565abdb086305160f8d00177dcb2d99042f2f2d308d366af3873"
+    },
+    "crates/rustui-gpui-fast/.cargo-checksum.json": {
+      "pre_sha256": "a8be00e24a0dbf7a48cf0fc22328e4e28089d3b6a4ec7fc8996ba391f1c8f547",
+      "post_sha256": "763d7252451c6e8330e310d2adbd37726db9e93dad9b41d510daa6758294a70b"
+    },
+    "crates/rustui-gpui-fast/src/app/test_context.rs": {
+      "pre_sha256": "de77339cb3bfb656df1d3ea69ba19449127810083e8b3826b93295dcd41cf4ce",
+      "post_sha256": "942f91a09372e0f2a4a6d580864f819bb82cb73991da14743a95c9b3705ffbf2"
+    },
+    "crates/rustui-gpui-fast/src/fast/change_present.rs": {
+      "pre_sha256": "7114c7adbdf31fd0fde9e33629fc428a7f9b43fe9ac43c3114a09969c5c3c834",
+      "post_sha256": "89523c01c746a8b7c98adaea8b9afd5091ba90cda0f0be2b0a222992ee015f8f"
+    },
+    "crates/rustui-gpui-fast/src/fast/g5_profile.rs": {
+      "pre_sha256": "6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5",
+      "post_sha256": "7cceb837ac052de02adde821a9ec61435d0ece14bf647d16d78f3806c3b59b25"
+    },
+    "crates/rustui-gpui-fast/src/fast/present_order.rs": {
+      "pre_sha256": "f14839567ecfc832e88fa966d7d390be3a50277c9072d33647e2e125e54b11f6",
+      "post_sha256": "8869c339df079ca28ab71f272403d385f0243601077c2cadf8d4989d3040410b"
+    },
+    "crates/rustui-gpui-fast/src/gpui.rs": {
+      "pre_sha256": "769e73265512be3398a563a1c08d2e09bef47deec356ccd76f8fcf92cdb7f403",
+      "post_sha256": "75386ef5f205a2899710731793623a2ac3d65ad078224ad401189362c4336ecc"
+    },
+    "crates/rustui-gpui-fast/src/window/a11y/debug.rs": {
+      "pre_sha256": "cf965bda2134e51a6ddd11197e39695d8b100da984e7bf0577d62fb5dff19ab2",
+      "post_sha256": "aed23be5b18e8ff0a264c9bc76bf1e9ecc8524f1dffbd0fa494cbf9e88af2eb7"
+    },
+    "vendor/gpui-fast-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "a8be00e24a0dbf7a48cf0fc22328e4e28089d3b6a4ec7fc8996ba391f1c8f547",
+      "post_sha256": "763d7252451c6e8330e310d2adbd37726db9e93dad9b41d510daa6758294a70b"
+    },
+    "vendor/gpui-fast-0.1.14/src/app/test_context.rs": {
+      "pre_sha256": "de77339cb3bfb656df1d3ea69ba19449127810083e8b3826b93295dcd41cf4ce",
+      "post_sha256": "942f91a09372e0f2a4a6d580864f819bb82cb73991da14743a95c9b3705ffbf2"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/change_present.rs": {
+      "pre_sha256": "7114c7adbdf31fd0fde9e33629fc428a7f9b43fe9ac43c3114a09969c5c3c834",
+      "post_sha256": "89523c01c746a8b7c98adaea8b9afd5091ba90cda0f0be2b0a222992ee015f8f"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/g5_profile.rs": {
+      "pre_sha256": "6c6a40bb43a712a568a14de13db81c2e9f1bd9113b8aa54d13aff1722cc54ac5",
+      "post_sha256": "7cceb837ac052de02adde821a9ec61435d0ece14bf647d16d78f3806c3b59b25"
+    },
+    "vendor/gpui-fast-0.1.14/src/fast/present_order.rs": {
+      "pre_sha256": "f14839567ecfc832e88fa966d7d390be3a50277c9072d33647e2e125e54b11f6",
+      "post_sha256": "8869c339df079ca28ab71f272403d385f0243601077c2cadf8d4989d3040410b"
+    },
+    "vendor/gpui-fast-0.1.14/src/gpui.rs": {
+      "pre_sha256": "769e73265512be3398a563a1c08d2e09bef47deec356ccd76f8fcf92cdb7f403",
+      "post_sha256": "75386ef5f205a2899710731793623a2ac3d65ad078224ad401189362c4336ecc"
+    },
+    "vendor/gpui-fast-0.1.14/src/window/a11y/debug.rs": {
+      "pre_sha256": "cf965bda2134e51a6ddd11197e39695d8b100da984e7bf0577d62fb5dff19ab2",
+      "post_sha256": "aed23be5b18e8ff0a264c9bc76bf1e9ecc8524f1dffbd0fa494cbf9e88af2eb7"
+    },
+    "vendor/gpui-fast-apple-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "a79465b98339c9df46b61b40713cac1c9ee1b954ab2d0ae018ab55ace783a227",
+      "post_sha256": "3df9716b432003422df537d892b2feb77fdf8aa26c84318f3025b506cf0ccb11"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/mod.rs": {
+      "pre_sha256": "837604023ce47630596ca70bfc95ac6826ea917b83f1266fe6f0b7809009e032",
+      "post_sha256": "1a4f9250eec85bc488998754b955c99379cc40503c0b78f32ee239a9b36a3a76"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/plan.rs": {
+      "pre_sha256": "0a812fc73ee8a89adc3c29c47e0aa95fb87bdfbe73022f99033cf0d70f6288f4",
+      "post_sha256": "71f9caf7b20a8fd1e7817da21d118545bc82e3d1090b22bb3b187e6aabb2fbb4"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/shift.rs": {
+      "pre_sha256": "8fac729ddc5fbc165533ada7932bdcdf134ecca9f084dfe7ce8d59307b411b20",
+      "post_sha256": "93f6ae910e99cb548ede2a5100a6dca0fdf251cc4ece5c9896c83e610acac3b0"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/damage/verify.rs": {
+      "pre_sha256": "6b096709a85b045e16316684794f10f5d69f20fdea31c750bbde49f9cdc0679a",
+      "post_sha256": "c8896aed5c4ed9f462ef7c20bd9ef0c60a7ff309613db77d87dfcbe895732aa6"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/immediate_present.rs": {
+      "pre_sha256": "6877282e217bb260a12c4c3368236a4cf3bb751cb3c69e5eabfafb56f1efdf7f",
+      "post_sha256": "e71a87b6263a3a4d66e011877b94a72ec03bea3b9a29468578eeffeae4ff5946"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/layers/fixtures/occluders.rs": {
+      "pre_sha256": null,
+      "post_sha256": "c4cc00f9eca2c9692adf06b779e35f56ca688b4d0b1fa4316c751e6a0b001303"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/layers/fixtures/rounded_clip.rs": {
+      "pre_sha256": null,
+      "post_sha256": "40f7c2d9d3c90017308c4f264e734ef0a6fea019324eae9ba1c13bbc5421b364"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/layers/tests.rs": {
+      "pre_sha256": "19253d11c3ed809e96919d6af4e2bf6e1710ffae67ce641a9f8cccdf18f13249",
+      "post_sha256": "834cbc1102d2264265a6f5428681d7f06a512d2e3c9cd5da197b467cd99ea04e"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/fast/present_order.rs": {
+      "pre_sha256": "26a090b6464598be2050392c6f45b3f6ea2b28b877f64311591c8db1e9edf708",
+      "post_sha256": "69a20929fd962646c2bb1ec6151cc65912c54ea3efc7fb50f5bba40ac56bc7d5"
+    },
+    "vendor/gpui-fast-apple-0.1.14/src/gpui_apple.rs": {
+      "pre_sha256": "bff284d7d0e10f72a9687abae6f6f47a76b1ea24995d19d31f76c0c367ea45f6",
+      "post_sha256": "f0929fc38bde7f580fe03e8e641834a9079e0e56dc9fc96eab4f33aed17e8c7f"
+    },
+    "vendor/gpui-fast-macos-0.1.14/.cargo-checksum.json": {
+      "pre_sha256": "29d5a4ed66feefb15f019a784836104100a767e58c73cbaff273b20af2b5c517",
+      "post_sha256": "b9a6064cd088b689361ef77204214bd7c73832f85a8c52a26174c6dc3e33953c"
+    },
+    "vendor/gpui-fast-macos-0.1.14/src/display_link.rs": {
+      "pre_sha256": "c1413c2731ff6e230959048021dbfa60578b87e6ab5604ce9480289899ff6888",
+      "post_sha256": "0c6953ac27a9a15458ada2b16de09f97851140c9abfb94f086d07aa178515747"
+    },
+    "vendor/gpui-fast-macos-0.1.14/src/fast/mod.rs": {
+      "pre_sha256": "5529b88572b366de5276ec3dddd4770c9584b2067643984d09d62ed5d13364fe",
+      "post_sha256": "25fc7ca4cb09565abdb086305160f8d00177dcb2d99042f2f2d308d366af3873"
+    }
+  }
+}

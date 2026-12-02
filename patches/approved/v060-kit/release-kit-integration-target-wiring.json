@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "patch": "release-kit-integration-target-wiring.patch",
+  "patch_sha256": "f602f3b85343b3e50f6d072ee9a033df1a8ee81a88cef07fdee6ff22257c2706",
+  "files": {
+    "crates/rustui-gpui-component/Cargo.toml": {
+      "pre_sha256": "73b94614f4f34f53ce0096d696b48409a4680f0f8a29005db07e1ce7dc4ff6e7",
+      "post_sha256": "53446d3225383188a49758507c5149ef731727909a0fe254f13eaec48d7e4e12"
+    }
+  }
+}

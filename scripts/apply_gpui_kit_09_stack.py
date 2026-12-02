@@ -175,7 +175,7 @@ def check_postimages(stack: dict, root: Path = ROOT, candidate_stack: Path | Non
             raise ValueError(f"unsafe candidate target: {name}")
         image_bytes(root, name)
     def kit(name):
-        return any(name.startswith(prefix + "/") for prefix in prefixes)
+        return name in approved or any(name.startswith(prefix + "/") for prefix in prefixes)
     expected = dict(approved)
     touched = set()
     for path, files in candidates:
@@ -187,6 +187,20 @@ def check_postimages(stack: dict, root: Path = ROOT, candidate_stack: Path | Non
                 vendor_name = name.replace("crates/rustui-gpui-component/", "vendor/gpui-component-0.9.1/").replace("crates/rustui-gpui-base/", "vendor/gpui-base-0.9.1/")
                 known = vendor_name in stack["files"]
                 anchor = approved.get(name) if known else anchors.get(name)
+                # Owned Base overlays were applied before the Kit baseline was
+                # frozen. Prove the catalog anchor -> approved bytes edge.
+                from verify_owned_gpui_sources import OWNED_SOURCE_OVERLAYS
+                prefix = "/".join(name.split("/")[:2])
+                overlay = OWNED_SOURCE_OVERLAYS.get(prefix, {}).get(name[len(prefix) + 1:])
+                if overlay and before != anchor:
+                    manifest = root / overlay
+                    evidence = json.loads(manifest.read_bytes())
+                    if sha(manifest.parent / evidence["patch"]) != evidence["patch_sha256"]:
+                        raise RuntimeError(f"invalid overlay patch hash: {name}")
+                    edge = evidence["files"][name]
+                    if edge["pre_sha256"] != anchor or edge["post_sha256"] != approved.get(name):
+                        raise RuntimeError(f"invalid approved overlay chain: {name}")
+                    anchor = edge["post_sha256"]
                 if anchor is None:
                     raise RuntimeError(f"Kit candidate lacks an approved base image: {name}")
                 if before != anchor:

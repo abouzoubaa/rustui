@@ -338,3 +338,13 @@ Compared every tracked file in the vendored source tree and owned GPUI mirrors a
 | `crates/rustui-gpui-fast/src/window.rs`<br>`vendor/gpui-fast-0.1.14/src/window.rs` | `4bf5a278cf313cb2a08b7dc777ca27089a45486cb3d350c2c506e1295be6c5fc` | `5eb662655bfb3efc593a64b1c28f20247ecc70f270f424f7730c61d677b12863` |
 
 The Kit differences remove worker timing, editor-event traces, the caret experiment and diagnostic full-syntax counters. The Fast differences remove recording from the input, display-link, renderer, executor and damage-planning paths. Checksum files reflect those changes. Work-count probes are outside the approved chain and apply only to an isolated test fixture. Historical profiling companions that depend on the excluded probes require the integration checkout.
+
+## V060-R release repairs
+
+| Order | Approved patch | Patch SHA-256 | Purpose |
+| --- | --- | --- | --- |
+| Origin | [release-kit-vendor-manifest-origin](../patches/approved/v060-kit/release-kit-vendor-manifest-origin.json) | `84ac562eecd99d3c71a59f799aa7fd7c9dd68220f0657e757360591348828b30` | Proves both normalized Kit manifest images against registry bytes. |
+| 122 | [release-fast-native-focus-forwarder](../patches/approved/v060-fast/release-fast-native-focus-forwarder.json) | `8c27f6021760fbc98e010d4369ff7b9d7085735bdea2edd9c454ec2228387c43` | Forwards the native focus query on normal windows and floating panels. |
+| 123 | [release-kit-workspace-format](../patches/approved/v060-kit/release-kit-workspace-format.json) | `61945fcdffa858b9f41eeaa62e973122a97b3693c24ffb0544d2283b6f83d860` | Formats the affected Kit and retained core sources. |
+| 124 | [release-fast-workspace-format](../patches/approved/v060-fast/release-fast-workspace-format.json) | `a438f132fa203b2fe0e2177ee40771940640190b715e5df1c1838142229c2bcf` | Repairs the portable Apple test fixture paths and formats the affected Fast sources. |
+| 125 | [release-kit-integration-target-wiring](../patches/approved/v060-kit/release-kit-integration-target-wiring.json) | `f602f3b85343b3e50f6d072ee9a033df1a8ee81a88cef07fdee6ff22257c2706` | Restores the shipped Kit integration-test entry point in the owned manifest. |

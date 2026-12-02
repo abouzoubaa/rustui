@@ -175,8 +175,7 @@ impl OrderHold {
             .tickets
             .get(&self.id)
             .is_some_and(|(_, ticket)| ticket.submit(version));
-        if !okay {
-        }
+        if !okay {}
         okay
     }
     pub(crate) fn submitted(&mut self) {

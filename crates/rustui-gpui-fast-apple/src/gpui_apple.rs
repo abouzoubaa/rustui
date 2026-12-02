@@ -47,5 +47,3 @@ mod tests {
         .expect("background thread panicked");
     }
 }
-
-

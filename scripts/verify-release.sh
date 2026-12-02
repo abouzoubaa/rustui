@@ -46,7 +46,6 @@ legacy_gpui_snapshot_test_modules = {
     "test_apply_gpui_select_popup_rtl_patch",
     "test_apply_gpui_select_rtl_patch",
     "test_apply_gpui_tree_accessibility_series",
-    "test_cosmic_bidi_patch",
     "test_g10_grid_accessibility_patches",
     "test_gpui_base_calendar_date_limits",
     "test_gpui_base_disabled_semantic_roots",
@@ -107,66 +106,52 @@ PY
     python3 scripts/verify_theme_adapter_coverage.py
     ;;
   macos)
-    verify_tree_accessibility_series
-    python3 scripts/apply_gpui_base_button_disabled_patch.py --verify
-    python3 scripts/apply_gpui_base_focus_trap_accessibility_v1_patch.py --verify
-    python3 scripts/verify_r15b_popup_menu_patch_stack.py
-    python3 scripts/apply_r15b_menu_item_disabled_v1_patch.py --verify
-    python3 scripts/apply_r15b_dropdown_menu_refresh_v1_patch.py --verify
-    python3 scripts/apply_gpui_component_sheet_close_accessibility_v2_patch.py --verify
-    python3 scripts/verify_r15_tree_patch_stack.py
-    python3 scripts/apply_gpui_primary_mousedown_click_v2_patch.py --verify
-    python3 scripts/apply_gpui_selectable_list_semantics_v2_patch.py --verify
-    python3 scripts/apply_gpui_component_tracked_dialog_focus_v2_patch.py --verify
-    python3 scripts/apply_gpui_base_resize_first_move.py --verify
-    python3 scripts/apply_gpui_base_slider_set_value_v2_patch.py --verify
-    python3 scripts/apply_gpui_component_slider_accessibility_label_v2_patch.py --verify
-    python3 scripts/verify_g10_grid_debug_patch_stack.py
-    python3 scripts/apply_r15_button_disabled_focus_v1_patch.py --verify
-    python3 scripts/apply_r15_breadcrumb_disabled_v1_patch.py --verify
-    python3 scripts/apply_r15_sidebar_disabled_v1_patch.py --verify
-    python3 scripts/verify_gpui_base_slider_patch_stack.py
-    python3 scripts/apply_block_stack_symbol_patch.py --verify
-    python3 scripts/apply_gpui_component_calendar_locale_patch.py --check
-    python3 scripts/apply_gpui_input_placeholder_color_patch.py --check
-    python3 scripts/verify_gpui_calendar_patch_stack.py
-    python3 scripts/apply_gpui_component_select_title_patch.py --check
-    python3 scripts/apply_gpui_select_rtl_patch.py --verify
-    python3 scripts/apply_gpui_select_popup_rtl_patch.py --verify
-    python3 scripts/apply_gpui_component_web_syntax_patch.py --check
-    python3 scripts/apply_gpui_component_web_syntax_runtime_patch.py --check
-    python3 scripts/apply_cosmic_bidi_initial_span_patch.py --check
-    python3 scripts/verify_gpui_web_patch_stack.py --native-only
-    python3 scripts/apply_gpui_macos_focused_element_patch.py --verify
-    python3 scripts/apply_gpui_modal_focus_recovery_patch.py --verify
-    python3 scripts/apply_gpui_inert_focus_scope_patch.py --verify
-    python3 scripts/apply_gpui_validation_grid_a11y_patch.py --verify
-    python3 scripts/apply_g10_parent_node_id_v1_patch.py --verify
-    # Native popup patches are part of the activated Kit 0.9 stack; verify the complete stack.
-    python3 scripts/apply_gpui_kit_09_stack.py --check
+    # Independent checks continue after failures. A dependent check runs only
+    # on artifacts from this invocation. No failed run can reach packaging.
+    failures=()
+    native_step() {
+      local label="$1" rc
+      shift
+      if "$@"; then
+        printf 'PASS %s\n' "$label" >&2
+        return 0
+      else
+        rc=$?
+        failures+=("$label (exit $rc)")
+        printf 'FAIL %s (exit %s)\n' "$label" "$rc" >&2
+        return "$rc"
+      fi
+    }
+    native_step source python3 scripts/check_native_release.py --verify || :
     if [[ "$(uname -s)" != Darwin ]]; then
       echo 'The macos release check requires a macOS host.' >&2
       exit 2
     fi
-    pinned_cargo fmt --all -- --check
-    python3 scripts/verify_dependency_boundary.py
-    pinned_cargo check --workspace --all-targets --profile headstart --locked --offline
-    pinned_cargo check --manifest-path examples/external-consumer/Cargo.toml --profile headstart --locked --offline
-    pinned_cargo test --workspace --lib --profile headstart --locked --offline
-    pinned_cargo test --workspace --test '*' --profile headstart --locked --offline
-    pinned_cargo test -p rustui-macros --doc --profile headstart --locked --offline
-    evidence="$repository_root/target/headstart/evidence/release-checks"
-    mkdir -p "$evidence"
-    pinned_cargo metadata --format-version 1 --locked --offline > "$evidence/native-metadata.json"
-    (
-      CARGO_ENCODED_RUSTFLAGS="$(python3 scripts/release_remap_flags.py "$repository_root" "${CARGO_TARGET_DIR:-$repository_root/target/headstart}")"
+    if native_step focus-build pinned_cargo build -p rustui --example native_release_focus --profile headstart --locked --offline; then
+      native_step focused-element swift scripts/native-release/focused-element.swift "${CARGO_TARGET_DIR:-$repository_root/target/headstart}/headstart/examples/native_release_focus" || :
+    fi
+    native_step format pinned_cargo fmt --all -- --check || :
+    native_step workspace-check pinned_cargo check --workspace --all-targets --profile headstart --locked --offline || :
+    native_step consumer-check pinned_cargo check --manifest-path examples/external-consumer/Cargo.toml --profile headstart --locked --offline || :
+    native_step library-tests pinned_cargo test --workspace --lib --profile headstart --locked --offline || :
+    native_step integration-tests pinned_cargo test --no-fail-fast --workspace --test '*' --profile headstart --locked --offline || :
+    native_step doctests pinned_cargo test -p rustui-macros --doc --profile headstart --locked --offline || :
+    mkdir -p "$repository_root/target/headstart/evidence"
+    evidence=$(mktemp -d "$repository_root/target/headstart/evidence/release-checks.XXXXXXXX")
+    metadata_ok=false
+    if native_step metadata pinned_cargo metadata --format-version 1 --locked --offline > "$evidence/native-metadata.json"; then metadata_ok=true; fi
+    build_release() (
+      CARGO_ENCODED_RUSTFLAGS="$(python3 scripts/release_remap_flags.py "$repository_root" "${CARGO_TARGET_DIR:-$repository_root/target/headstart}")" || return $?
       export CARGO_ENCODED_RUSTFLAGS
       pinned_cargo build -p rustui-playground --release --locked --offline \
         --message-format=json > "$evidence/native-build.jsonl"
     )
+    build_ok=false
+    if native_step release-build build_release; then build_ok=true; fi
     notices="$repository_root/target/headstart/evidence/native-dependency-notices-checked-$(date -u +%Y%m%dT%H%M%SZ)-$$"
     cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-    python3 scripts/collect_dependency_notices.py \
+    if "$metadata_ok" && "$build_ok"; then
+      native_step notices python3 scripts/collect_dependency_notices.py \
       --metadata "$evidence/native-metadata.json" \
       --build-json "$evidence/native-build.jsonl" \
       --repo-root "$repository_root" \
@@ -175,8 +160,10 @@ PY
       --supplement-manifest docs/release/notice-supplements/manifest.json \
       --supplement-root docs/release/notice-supplements \
       --fail-on-unresolved-gaps \
-      --output "$notices"
-    binary="$(python3 - "$evidence/native-build.jsonl" <<'PY'
+      --output "$notices" || :
+    fi
+    select_binary() {
+      python3 - "$evidence/native-build.jsonl" <<'PY'
 import json, sys
 from pathlib import Path
 executables = set()
@@ -190,13 +177,20 @@ if len(executables) != 1:
     sys.exit('Expected exactly one Playground executable in Cargo artifact evidence')
 print(executables.pop())
 PY
-)"
-    if [[ ! -x "$binary" ]]; then
-      echo "missing release executable: $binary" >&2
-      exit 1
+    }
+    if "$build_ok"; then
+      if ! binary=$(select_binary) || [[ ! -x "$binary" ]]; then
+        echo "missing release executable: $binary" >&2
+        failures+=("release executable")
+      elif LC_ALL=C grep -aFq -- "$repository_root" "$binary"; then
+        echo 'native release binary embeds its build checkout path' >&2
+        failures+=("checkout path in executable")
+      elif [[ $? != 1 ]]; then
+        failures+=("could not inspect release executable")
+      fi
     fi
-    if LC_ALL=C grep -aFq -- "$repository_root" "$binary"; then
-      echo 'native release binary embeds its build checkout path' >&2
+    if (( ${#failures[@]} )); then
+      printf 'Release blocked: %s\n' "${failures[@]}" >&2
       exit 1
     fi
     RUSTUI_PLAYGROUND_BINARY="$binary" \

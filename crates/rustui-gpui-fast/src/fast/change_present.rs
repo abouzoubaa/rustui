@@ -456,7 +456,15 @@ pub(crate) fn p3_start(window: WindowId, period: Duration) {
     let now = Instant::now();
     let phase = fast_refresh_slot_requested().then_some(now);
     BUDGET_CLOCK.with_borrow_mut(|clock| {
-        *clock = Some(BudgetClock { window, now, period, surface: Surface { phase, ..Default::default() } });
+        *clock = Some(BudgetClock {
+            window,
+            now,
+            period,
+            surface: Surface {
+                phase,
+                ..Default::default()
+            },
+        });
     });
 }
 

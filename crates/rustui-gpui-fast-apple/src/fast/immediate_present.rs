@@ -37,10 +37,7 @@ impl Pool {
 pub(crate) struct State(Option<Arc<Mutex<Pool>>>);
 impl Default for State {
     fn default() -> Self {
-        Self(
-            gpui::fast_immediate_enabled()
-                .then(|| Arc::new(Mutex::new(Pool::default()))),
-        )
+        Self(gpui::fast_immediate_enabled().then(|| Arc::new(Mutex::new(Pool::default()))))
     }
 }
 impl State {

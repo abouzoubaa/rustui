@@ -249,12 +249,10 @@ pub(crate) fn schedule(
                     shifted_outside(&old.pixels(), &reference, width, copies, areas)
                 }) {
                     status.mismatch("scroll_declared_outside", x, y);
-                } else if let Some((x, y)) =
-                    prior.as_ref().and_then(|(old, permitted)| {
-                        let old = old.pixels();
-                        changed_outside(&old, &reference, width, permitted)
-                    })
-                {
+                } else if let Some((x, y)) = prior.as_ref().and_then(|(old, permitted)| {
+                    let old = old.pixels();
+                    changed_outside(&old, &reference, width, permitted)
+                }) {
                     status.mismatch("declared_outside", x, y);
                 } else if let Some((x, y)) = first_mismatch(&actual.pixels(), &reference, width) {
                     status.mismatch(mode.label(), x, y);

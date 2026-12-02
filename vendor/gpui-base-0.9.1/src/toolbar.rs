@@ -195,7 +195,15 @@ impl RenderOnce for Toolbar {
         let key_handler = {
             let focus_handle = focus_handle.clone();
             move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
-                handle_key_down(disabled, right_to_left, axis, &focus_handle, event, window, cx);
+                handle_key_down(
+                    disabled,
+                    right_to_left,
+                    axis,
+                    &focus_handle,
+                    event,
+                    window,
+                    cx,
+                );
             }
         };
 

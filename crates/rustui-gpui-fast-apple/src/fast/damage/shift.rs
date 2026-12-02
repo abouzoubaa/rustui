@@ -42,7 +42,9 @@ fn blit(
         !std::ptr::eq(&**source, &**dest),
         "aliased retained scroll surfaces"
     );
-    let encoder = command.blitCommandEncoder().context("creating scroll blit encoder")?;
+    let encoder = command
+        .blitCommandEncoder()
+        .context("creating scroll blit encoder")?;
     for &(from, to) in copies {
         let origin = |r: Area| MTLOrigin {
             x: r.x0 as usize,

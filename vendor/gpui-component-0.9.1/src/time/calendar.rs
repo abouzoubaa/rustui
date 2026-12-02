@@ -103,12 +103,22 @@ impl RenderOnce for Calendar {
             })
             .item(move |item, state, _, cx| {
                 let item = match state.kind() {
-                    CalendarItemKind::Previous => item
-                        .clear_children()
-                        .child(Icon::new(if rtl { IconName::ChevronRight } else { IconName::ChevronLeft }).size_4()),
-                    CalendarItemKind::Next => item
-                        .clear_children()
-                        .child(Icon::new(if rtl { IconName::ChevronLeft } else { IconName::ChevronRight }).size_4()),
+                    CalendarItemKind::Previous => item.clear_children().child(
+                        Icon::new(if rtl {
+                            IconName::ChevronRight
+                        } else {
+                            IconName::ChevronLeft
+                        })
+                        .size_4(),
+                    ),
+                    CalendarItemKind::Next => item.clear_children().child(
+                        Icon::new(if rtl {
+                            IconName::ChevronLeft
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .size_4(),
+                    ),
                     _ => item,
                 };
                 item.map(|this| match size {

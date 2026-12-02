@@ -403,9 +403,9 @@ pub use fast::frame_pacing::{
 
 #[doc(hidden)]
 pub use fast::change_present::{
-    fast_any_change_enabled, fast_coalesce_enabled, fast_surface_admit,
-    fast_surface_build_admit, fast_surface_submitted, fast_refresh_slot_generation, fast_refresh_slot_observe,
-    fast_refresh_slot_requested, fast_refresh_slot_reset, fast_refresh_slot_source,
+    fast_any_change_enabled, fast_coalesce_enabled, fast_refresh_slot_generation,
+    fast_refresh_slot_observe, fast_refresh_slot_requested, fast_refresh_slot_reset,
+    fast_refresh_slot_source, fast_surface_admit, fast_surface_build_admit, fast_surface_submitted,
 };
 
 #[path = "fast/g5_profile.rs"]

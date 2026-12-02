@@ -5,10 +5,7 @@
 // RustUI modifications: remove Windows drawing/adapter APIs, expose Metal inputs,
 // and run the preserved planner tests through test-support as well as crate tests.
 //! Platform-independent scene signatures, damage rectangles, and scroll planning.
-use super::{
-    diagnosis::Trace,
-    order_probe,
-};
+use super::{diagnosis::Trace, order_probe};
 use collections::HashMap;
 use gpui::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, IsZero,
@@ -1104,7 +1101,6 @@ fn record_damage(trace: Option<&mut Trace>, damage: &[Area]) {
         trace.damage(damage);
     }
 }
-
 
 #[cfg(any(test, feature = "test-support"))]
 mod tests {

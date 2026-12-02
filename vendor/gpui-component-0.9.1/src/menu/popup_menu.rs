@@ -821,7 +821,11 @@ impl PopupMenu {
         self.rebuild(window, cx, f);
         if let Some(index) = selected {
             self.selected_index = Some(index);
-            if !self.menu_items.get(index).is_some_and(PopupMenuItem::is_clickable) {
+            if !self
+                .menu_items
+                .get(index)
+                .is_some_and(PopupMenuItem::is_clickable)
+            {
                 self.select_enabled(true, cx);
             }
         }
@@ -930,7 +934,8 @@ impl PopupMenu {
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(
-            self.selected_index.and_then(|index| self.menu_items.get(index)),
+            self.selected_index
+                .and_then(|index| self.menu_items.get(index)),
             Some(
                 PopupMenuItem::Item { disabled: true, .. }
                     | PopupMenuItem::ElementItem { disabled: true, .. }
@@ -1373,7 +1378,11 @@ impl PopupMenu {
             .selected(selected)
             .on_hover(cx.listener(move |this, hovered, window, cx| {
                 if *hovered {
-                    if !this.menu_items.get(ix).is_some_and(PopupMenuItem::is_clickable) {
+                    if !this
+                        .menu_items
+                        .get(ix)
+                        .is_some_and(PopupMenuItem::is_clickable)
+                    {
                         return;
                     }
                     // Pointing elsewhere closes the open submenu; take back
@@ -1807,6 +1816,12 @@ mod tests {
             });
         });
         assert_eq!(clicks.get(), 0, "disabled item must not activate");
-        cx.read(|cx| assert_eq!(menu.read(cx).selected_index, Some(0), "confirmation must not dismiss or change selection"));
+        cx.read(|cx| {
+            assert_eq!(
+                menu.read(cx).selected_index,
+                Some(0),
+                "confirmation must not dismiss or change selection"
+            )
+        });
     }
 }

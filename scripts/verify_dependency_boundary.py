@@ -67,6 +67,51 @@ def cargo_metadata(no_deps: bool) -> dict:
     return json.loads(stdout)
 
 
+def diagnostic_metrics_declaration(package: dict, dep: dict) -> bool:
+    """Recognize the Lab's pinned counter instrumentation, including its activating feature."""
+    return (
+        package["name"] == "rustui-lab"
+        and dep["name"] == "gpui-pre-bench-metrics"
+        and dep.get("rename") == "bench_metrics"
+        and dep.get("source") == "registry+https://github.com/rust-lang/crates.io-index"
+        and dep.get("req") == "=0.3.12"
+        and dep.get("optional") is True
+        and dep.get("kind") is None
+        and "dep:bench_metrics" in package.get("features", {}).get("p2-counters", [])
+        and all(not any(member == "dep:bench_metrics" or member == "p2-counters"
+                        or member.split("/")[0].rstrip("?") == "bench_metrics"
+                        for member in members)
+                for name, members in package["features"].items() if name != "p2-counters")
+    )
+
+
+def metrics_graph_errors() -> list[str]:
+    # Workspace metadata unifies test features. Select the actual build roots
+    # separately, without dev edges, to check the shipping and diagnostic graphs.
+    errors = []
+    for manifest, package, counters in (
+        ("Cargo.toml", "rustui-playground", False),
+        ("Cargo.toml", "rustui-lab", False),
+        ("Cargo.toml", "rustui", False),
+        ("examples/external-consumer/Cargo.toml", "rustui-external-consumer-example", False),
+        ("Cargo.toml", "rustui-lab", True),
+    ):
+        command = [str(ROOT / "scripts/with-pinned-toolchain"), "cargo", "tree", "--locked", "--offline",
+                   "--manifest-path", manifest, "-p", package, "--target", "aarch64-apple-darwin",
+                   "--edges", "normal,build", "--prefix", "none", "--format", "{p}"]
+        if counters:
+            command.extend(["--features", "p2-counters"])
+        code, out, err = _capture_cargo_metadata(command)
+        if code:
+            raise RuntimeError(err.decode(errors="replace"))
+        nodes = {line.removesuffix(" (*)") for line in out.decode().splitlines()
+                 if line.startswith("gpui-pre-bench-metrics ")}
+        expected = {"gpui-pre-bench-metrics v0.3.12"} if counters else set()
+        if nodes != expected:
+            errors.append(f"{package} (p2-counters={counters}): expected {expected}, resolved {nodes}")
+    return errors
+
+
 def check() -> list[str]:
     workspace = cargo_metadata(no_deps=True)
     resolved = cargo_metadata(no_deps=False)
@@ -77,9 +122,13 @@ def check() -> list[str]:
     errors: list[str] = []
 
     for package in declared:
+        if package["name"] == "rustui-lab":
+            if sum(diagnostic_metrics_declaration(package, dep) for dep in package["dependencies"]) != 1:
+                errors.append("rustui-lab: expected the pinned p2-counters instrumentation declaration")
+            errors.extend(metrics_graph_errors())
         for dep in package["dependencies"]:
             dependency_name = dep["name"].casefold()
-            if package["name"] in {"rustui-playground", "rustui-lab"} and (
+            if not diagnostic_metrics_declaration(package, dep) and package["name"] in {"rustui-playground", "rustui-lab"} and (
                 dependency_name == "gpui" or dependency_name.startswith(("gpui-", "gpui_"))
             ):
                 errors.append(

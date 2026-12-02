@@ -62,7 +62,7 @@ def materialized_manifests(root, stack_path):
     from refresh_owned_fast_sources import manifest_wiring, wired_manifests
     entries, _ = load_manifests(stack_path)
     with wired_manifests(root, stack_path) as effective:
-        replacements = dict(zip(manifest_wiring(), effective))
+        replacements = dict(zip(manifest_wiring(stack_path), effective))
         prepared, final = [], {}
         for path, data, files in entries:
             if path in replacements:

@@ -26,7 +26,7 @@ fn tracked_dialog_can_be_queried_and_closed_by_id(cx: &mut TestAppContext) {
     cx.update_window(window, |_, window, cx| {
         assert!(window.has_dialog_id(id, cx));
         assert!(window.close_dialog_by_id(id, cx));
-        assert!(window.has_active_dialog(cx) == false);
+        assert!(!window.has_active_dialog(cx));
     })
     .unwrap();
     cx.background_executor.advance_clock(Duration::from_secs(1));
