@@ -35,6 +35,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
+          lfs: true
           persist-credentials: false
       - name: Normalize tracked file mtimes from Git history
         shell: bash
@@ -111,7 +112,7 @@ jobs:
           rustup toolchain install
           . scripts/pinned-toolchain.sh
       - name: Test native release rejection controls
-        run: python3 -m unittest scripts.tests.test_native_release_preflight scripts.tests.test_cosmic_bidi_patch -v
+        run: python3 -m unittest scripts.tests.test_native_release_preflight scripts.tests.test_cosmic_bidi_patch scripts.tests.test_vendor_origins -v
       - name: Execute native release source verification
         run: python3 scripts/check_native_release.py --verify
       - name: Verify source state and exact patch replay
@@ -166,6 +167,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          lfs: true
           persist-credentials: false
           clean: false
       - name: Verify trusted checkout
@@ -191,6 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          lfs: true
           persist-credentials: false
           clean: false
       - name: Verify trusted checkout

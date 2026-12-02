@@ -1,6 +1,6 @@
 # RustUI 0.6.0 release preparation
 
-**First verifier-maintenance attempt.** On the maintenance branch, the native release check now reaches the approved Fast and Kit stacks and passes both. The next check rejects the vendored checksum catalog for cosmic-text 0.19.0. The earlier local runs on main are recorded below.
+**Release blocked before packaging and tagging.** The clean candidate failed the vendor-origin audit, the Lab dependency boundary, native accessibility focus and the workspace-wide formatter. The table below distinguishes the checks that passed.
 
 ## V060-R consolidated repair
 
@@ -9,6 +9,26 @@ Source CI on `63e2ed994` **failed** with Clippy `bool_comparison` at `tracked_di
 The crates.io index checksum for cosmic-text 0.19.0 is `be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73`. The downloaded official archive matched it. Applying the exact approved patch in a temporary directory produced a byte match for all 113 files including both changes to `src/shape.rs`. The current catalog maps all 113 pristine files to their official digests. The approved manifest records the old and new catalog hashes and their origin.
 
 The [full vendor inventory](../scripts/data/v060-vendor-catalogs.tsv) and [check inventory](../scripts/historical/README.md) document the wider comparison. Of 968 checksum-authenticated archives, 632 matched after patch replay and 336 had differences. For 311 the file differences are confined to Git ignore/attributes metadata. Other findings include 19 missing package lockfiles, two missing original manifests, two added Cargo cache markers, and two Kit manifests with an extra optional dependency flag recorded by the separate approved Kit source check. Two inactive `cc` versions (1.11.1 and 1.11.2) are each missing four Rust source files under `src/target`; repository ignore rules match those paths. Both native product graphs resolve `cc` 1.8.0. The audit retains the failures for disposition.
+
+### Clean candidate release checks
+
+CI-equivalent local run — not a remote CI pass. The owner's Mac tested detached commit `91caabb700cae664b7e2f3099dc8e269ec77877c` with the workflow defaults. Both job checkout checks passed. No self-hosted runner was registered.
+
+| Check | Outcome |
+| --- | --- |
+| Native smoke recipe | The Playground story test passed. The temporary packaged Playground ran for 10 seconds without a new crash report. |
+| Shared approved source verification | Both locked Cargo graphs, approved Kit, Fast replay, owned mirrors, and the corrected cosmic-text verifier passed. The origin and dependency-boundary checks failed. |
+| Dependency boundary | `rustui-lab` directly declares optional `gpui-pre-bench-metrics = 0.3.12` for `p2-counters`. The existing rule rejects that declared dependency. |
+| Vendor origins | 632/968 packages matched on the Mac. Independent HTTPS lookups of the crates.io index confirmed all 968 archive checksums across 776 names. See the [per-package results](../scripts/data/v060-vendor-catalogs.tsv). |
+| Native accessibility | The fixture built. Both AX observers expected the named focused text input and received an `AXWindow` with an empty title and description. |
+| Workspace-wide formatting | `cargo fmt --all -- --check` reported formatting differences in 28 GPUI mirror files and could not resolve `gpui/src/fast/rounded_clip_fixtures.rs` from the Apple layer tests. |
+| Compilation and tests | Workspace all-target and path-consumer checks passed. Library tests had 1,879 passed and 7 ignored. All 75 integration tests passed. The macro doctest invocation exited 0 with no cases. |
+| Optimized artifact and notices | The optimized Playground built, the executable selection and checkout-path checks passed, and 442 packages yielded zero unresolved notice gaps. The release recipe exited 1 before creating a release package. |
+| Full `scripts/check.sh` | Exit 0. Across all test groups, 1,879 passed, 7 were ignored and 0 failed. The scripted work budgets and their forced-failure controls also passed. Strict Clippy accepted the corrected dialog assertion. |
+| Fresh external Git consumer | A fresh project pinned its RustUI Git dependency to `91caabb700cae664b7e2f3099dc8e269ec77877c`, resolved dependencies, built and ran. It reported G5 profile on, display sync on, damage off, refresh-slot coalescing off, borrow-text on and cheap-first on. The harness exercises two public selectors and compiles the four private default selectors from the resolved sources. |
+| Source recipe | `./scripts/verify-release.sh source` exited 0, including 799 Python tests. The separate shared release verification above still failed. |
+
+[Remote source CI on this candidate](https://github.com/abouzoubaa/rustui/actions/runs/46914154150/job/143577366550) failed at both the dependency boundary and vendor audit. The remote audit also encountered LFS pointers for cosmic-text fonts and test images, giving 337 failed packages remotely. A fresh fetch into an empty LFS store retrieved all 34 tracked objects. The workflow now requests LFS content in all three checkouts and still checks the materialized file bytes.
 
 ## First native verifier maintenance run on the release branch
 
